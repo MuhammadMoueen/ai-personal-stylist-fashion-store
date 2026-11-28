@@ -1,0 +1,315 @@
+.fashion-hero {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: 420px;
+  overflow: hidden;
+  background: #f5e4d5;
+}
+
+.fashion-hero__background {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.fashion-hero__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    rgba(248, 233, 220, 0.94) 0%,
+    rgba(245, 227, 211, 0.72) 43%,
+    rgba(245, 227, 211, 0.16) 76%,
+    rgba(245, 227, 211, 0.04) 100%
+  );
+}
+
+.fashion-hero__container {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 32px;
+  width: 100%;
+  max-width: 1920px;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+
+.fashion-hero__model {
+  position: absolute;
+  z-index: 0;
+  right: 8%;
+  bottom: 0;
+  width: min(58vw, 920px);
+  max-height: 100%;
+  object-fit: contain;
+  object-position: right bottom;
+  pointer-events: none;
+}
+
+.fashion-hero__content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 480px;
+  min-width: 0;
+}
+
+.fashion-hero__eyebrow {
+  margin: 0 0 12px;
+  color: #59391f;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.fashion-hero__title {
+  margin: 0;
+  color: #3d2818;
+  font-size: clamp(36px, 4vw, 54px);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -1.5px;
+}
+
+.fashion-hero__description {
+  width: 100%;
+  max-width: 410px;
+  margin: 16px 0 0;
+  color: #21170f;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.fashion-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.fashion-hero__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+.fashion-hero__button--primary {
+  border: 1px solid #593719;
+  color: #fff;
+  background: #593719;
+}
+
+.fashion-hero__button--primary:hover {
+  background: #754c2a;
+}
+
+.fashion-hero__button--secondary {
+  border: 1px solid #6d4828;
+  color: #21170f;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.fashion-hero__button--secondary:hover {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.fashion-hero__benefits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 24px;
+}
+
+.fashion-hero__benefit {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #24180f;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fashion-hero__features {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  scroll-margin-top: 100px;
+}
+
+.fashion-hero__feature-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 88px;
+  padding: 14px 16px;
+  border: 1px solid rgba(234, 213, 192, 0.85);
+  border-radius: 18px;
+  background: rgba(255, 240, 223, 0.96);
+  box-shadow: 0 3px 8px rgba(80, 45, 20, 0.08);
+}
+
+.fashion-hero__feature-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  color: #65421d;
+  background: #f9dfb3;
+}
+
+.fashion-hero__feature-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.fashion-hero__feature-title {
+  margin: 0;
+  color: #111;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.fashion-hero__feature-description {
+  margin: 5px 0 0;
+  color: #24180f;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+@media (min-width: 900px) {
+  .fashion-hero__container {
+    padding: 36px 40px;
+  }
+
+  .fashion-hero__features {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .fashion-hero {
+    min-height: 520px;
+  }
+
+  .fashion-hero__container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 270px;
+    align-items: center;
+    gap: 48px;
+    min-height: 520px;
+    padding: 32px 64px;
+  }
+
+  .fashion-hero__features {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .fashion-hero__feature-card {
+    min-height: 88px;
+    padding: 12px 14px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .fashion-hero__model {
+    top: 28px;
+    right: -18%;
+    bottom: auto;
+    width: min(68vw, 620px);
+    max-height: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  .fashion-hero__container {
+    grid-template-columns: minmax(0, 1fr) 270px;
+    gap: 64px;
+    padding-right: 96px;
+    padding-left: 96px;
+  }
+
+  .fashion-hero__model {
+    right: 12%;
+    width: min(70vw, 920px);
+  }
+}
+
+@media (max-width: 639px) {
+  .fashion-hero__container {
+    gap: 20px;
+    padding: 28px 20px;
+  }
+
+  .fashion-hero__model {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    z-index: 0;
+    width: 125%;
+    height: 220px;
+    max-width: none;
+    max-height: none;
+    margin: -4px -12.5%;
+    object-position: right bottom;
+  }
+
+  .fashion-hero__title {
+    font-size: 38px;
+  }
+
+  .fashion-hero__description {
+    font-size: 13px;
+  }
+
+  .fashion-hero__features {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fashion-hero__feature-card {
+    min-height: 82px;
+    border-radius: 15px;
+  }
+
+  .fashion-hero__benefits {
+    gap: 12px 16px;
+  }
+}

@@ -1,16 +1,56 @@
-# React + Vite
+# AI Fashion Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The AI Fashion storefront is a React application built with Vite, React Router,
+and Tailwind CSS v4.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Run these commands from `frontend/`:
 
-## React Compiler
+```sh
+npm install
+npm run dev
+npm run build
+npm run lint
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Project structure
 
-## Expanding the ESLint configuration
+```text
+src/
+  assets/       Imported images and media, grouped by page or purpose
+  components/
+    common/     Shared Header, Footer, and loading UI
+    home/       Homepage sections and welcome popup
+    layout/     Shared Header, Newsletter, and Footer layout
+    shop/       Reusable product card
+  context/      Shared cart and wishlist state
+  data/         Static shop product catalog and filter options
+  pages/
+    about/      About page
+    auth/       Login and signup pages
+    cart/       Cart page
+    wishlist/   Wishlist page
+    product/    Reusable product details page
+    shop/       All-products page
+  index.css     Tailwind import, theme tokens, global browser defaults
+  App.jsx       Route definitions
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+`SiteLayout` provides the shared Header, Newsletter section, and Footer to
+normal website routes. Login and signup routes are outside that layout. Product
+details use `/product/:slug`; each slug resolves to the centralized product
+catalog. Search queries and supported category routes reuse the shop catalog
+and product cards. Other routes use the existing “Coming Soon” page inside the
+normal site layout.
+
+Tailwind utilities are the default for component styling. Global theme tokens
+and browser defaults live in `src/index.css`. The art-directed homepage hero
+and welcome popup retain component-scoped CSS for their layered images and
+responsive compositions.
+
+Product catalog and About-page content are static frontend data. Cart and
+wishlist state use the shared shop context and browser local storage. Newsletter
+signup displays a not-connected status and does not submit data to a backend.
+Checkout, AI recommendations, and written customer reviews are not connected
+to backend services.
