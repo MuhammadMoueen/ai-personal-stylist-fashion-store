@@ -11,6 +11,7 @@ const photoTips = [
 function PhotoUploadPanel({
   fileName,
   error,
+  providerConfigured,
   onClearPhoto,
   onPhotoSelect,
 }) {
@@ -125,7 +126,9 @@ function PhotoUploadPanel({
             </button>
           </div>
           <p role="status" className="mt-2 text-[10px] leading-relaxed text-[#705a46]">
-            Your photo stays in this browser and is not uploaded.
+            {providerConfigured
+              ? "Submitting uploads this photo to the server and configured provider. The temporary server upload is removed after processing."
+              : "No photo is uploaded while the AI provider is unavailable; this is only a browser preview."}
           </p>
         </>
       )}

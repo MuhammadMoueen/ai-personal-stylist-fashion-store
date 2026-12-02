@@ -57,10 +57,7 @@ def outfit_recommendations(preferences):
                 product.description,
                 product.category.name if product.category else "",
                 " ".join(tags),
-                occasion,
-                style,
-                season,
-                preferred_color,
+                " ".join(product.colors),
             ]
         ).lower()
         points = 0

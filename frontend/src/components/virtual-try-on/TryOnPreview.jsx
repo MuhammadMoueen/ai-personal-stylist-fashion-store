@@ -11,6 +11,8 @@ function TryOnPreview({
   selectedOutfit,
   outfits,
   photoPreviewUrl,
+  resultImageUrl,
+  providerConfigured,
   tryOnStatus,
   tryOnMessage,
   onPhotoPreviewError,
@@ -29,6 +31,7 @@ function TryOnPreview({
   );
   const modelPreview = modelPreviews[selectedOutfit?.previewIndex ?? 0];
   const isLoading = tryOnStatus === "loading";
+  const isComplete = Boolean(resultImageUrl);
 
   return (
     <section
@@ -45,15 +48,17 @@ function TryOnPreview({
         </h2>
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#f5e8d9] px-2.5 py-1 text-[10px] font-semibold text-[#69431f]">
           <Sparkles size={12} aria-hidden="true" />
-          Demo
+          {providerConfigured ? "Provider connected" : "Coming Soon"}
         </span>
       </div>
 
       <div className="relative overflow-hidden rounded-[18px] bg-[#eed8c2]">
         <img
-          src={photoPreviewUrl || modelPreview.src}
+          src={resultImageUrl || photoPreviewUrl || modelPreview.src}
           alt={
-            photoPreviewUrl
+            isComplete
+              ? "AI-generated virtual try-on result"
+              : photoPreviewUrl
               ? "Your selected photo shown in the local preview"
               : selectedOutfit
                 ? modelPreview.alt
@@ -65,7 +70,9 @@ function TryOnPreview({
         />
 
         <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#fffaf5]/95 px-2.5 py-1.5 text-[10px] font-bold text-[#4c3217] shadow-sm">
-          {photoPreviewUrl
+          {isComplete
+            ? "Generated result"
+            : photoPreviewUrl
             ? "Your photo"
             : selectedOutfit
               ? "Sample model"
@@ -141,17 +148,22 @@ function TryOnPreview({
         </p>
       </div>
       <p className="mt-2 px-1 text-[10px] leading-relaxed text-[#705a46]">
-        {photoPreviewUrl
-          ? "Your photo and selected outfit are shown separately in this local demo."
-          : "Sample preview only. Upload a photo to replace this model image."}{" "}
-        No AI-generated image is created.
+        {isComplete
+          ? "Result image returned by the configured virtual try-on provider."
+          : photoPreviewUrl
+            ? "Your photo is only previewed in this browser until you submit it to a configured provider."
+            : "Sample model preview only. No generated image is shown until a provider returns one."}
       </p>
 
       {tryOnMessage && (
         <p
-          role={tryOnStatus === "error" ? "alert" : "status"}
+          role={
+            tryOnStatus === "error" || tryOnStatus === "unavailable"
+              ? "alert"
+              : "status"
+          }
           className={`mt-2 rounded-lg px-3 py-2 text-xs leading-relaxed ${
-            tryOnStatus === "error"
+            tryOnStatus === "error" || tryOnStatus === "unavailable"
               ? "bg-[#fff0ed] text-[#8d2b24]"
               : "bg-[#edf4e9] text-[#36532a]"
           }`}
@@ -163,18 +175,22 @@ function TryOnPreview({
       <button
         type="button"
         onClick={onTryOnNow}
-        disabled={isLoading}
-        className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#704316] px-4 text-sm font-bold text-white transition-colors hover:bg-[#8a5827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24]"
+        disabled={isLoading || !providerConfigured || !selectedOutfit}
+        className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#704316] px-4 text-sm font-bold text-white transition-colors hover:bg-[#8a5827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isLoading ? (
           <>
             <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
-            Preparing demo preview...
+            Sending your photo to the provider...
           </>
         ) : (
           <>
             <Sparkles size={17} aria-hidden="true" />
-            Try Virtual Try-On Now
+            {providerConfigured
+              ? selectedOutfit
+                ? "Generate Try-On Image"
+                : "Choose a Product"
+              : "Virtual Try-On Coming Soon"}
           </>
         )}
       </button>

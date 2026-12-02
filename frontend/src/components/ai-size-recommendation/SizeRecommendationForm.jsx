@@ -5,6 +5,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
+import { apiRequest } from "../../lib/apiClient.js";
 
 const initialMeasurements = {
   height: "165",
@@ -35,6 +36,7 @@ function SizeRecommendationForm() {
   const [fitPreference, setFitPreference] = useState("Regular");
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleMeasurementChange = (event) => {
     const { name, value } = event.target;
@@ -50,7 +52,7 @@ function SizeRecommendationForm() {
     setResult(null);
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const missing = measurementFields.filter(
       ({ name }) => String(measurements[name]).trim() === "",
@@ -73,24 +75,25 @@ function SizeRecommendationForm() {
       return;
     }
 
-    const bust = Number(measurements.bust);
-    const waist = Number(measurements.waist);
-    const hips = Number(measurements.hips);
-    const largestMeasurement = Math.max(bust, waist, hips);
-    const sampleSize =
-      largestMeasurement >= 100
-        ? "XL"
-        : largestMeasurement >= 90
-          ? "L"
-          : largestMeasurement >= 78
-            ? "M"
-            : "S";
-
     setError("");
-    setResult({
-      size: sampleSize,
-      message: `Demo recommendation: ${sampleSize} (${fitPreference} fit)`,
-    });
+    setResult(null);
+    setIsSubmitting(true);
+    try {
+      const response = await apiRequest("/ai/size-recommendation/", {
+        method: "POST",
+        body: {
+          ...measurements,
+          ...units,
+          gender,
+          fit: fitPreference,
+        },
+      });
+      setResult(response);
+    } catch (requestError) {
+      setError(requestError.message || "Size recommendation could not be calculated.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -105,10 +108,10 @@ function SizeRecommendationForm() {
         </span>
         <div>
           <h2 className="font-display text-[25px] font-bold leading-tight text-[#302014] sm:text-[28px] xl:text-[30px]">
-            Get Your AI Size
+            Get Your Size
           </h2>
           <p className="mt-1 text-[12px] leading-[1.45] text-[#55422f] sm:text-[13px] xl:text-[14px]">
-            Enter your measurements and let our AI find the perfect size for you.
+            Enter your measurements to receive a measurement-based size estimate.
           </p>
         </div>
       </div>
@@ -212,24 +215,27 @@ function SizeRecommendationForm() {
           aria-live="polite"
           className="mt-3 rounded-xl border border-[#d7b58e] bg-[#fff1df] px-3 py-2.5 text-[#4c321c]"
         >
-          <p className="text-[11px] font-bold uppercase tracking-[.5px]">Frontend Demo Result</p>
+          <p className="text-[11px] font-bold uppercase tracking-[.5px]">
+            Measurement-based estimate
+          </p>
           <p className="mt-1 flex items-center gap-2 text-[13px] font-extrabold">
             <Sparkles size={16} aria-hidden="true" />
-            {result.message}
+            Recommended size: {result.recommended_size}
           </p>
           <p className="mt-1 text-[10px] leading-tight text-[#74593f]">
-            This is a mock result, not an AI prediction.
+            {result.explanation} Estimated confidence: {result.confidence}%.
           </p>
         </div>
       )}
 
       <button
         type="submit"
-        className="mt-5 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-full bg-[#704316] px-4 text-[13px] font-extrabold text-white shadow-[0_8px_20px_rgba(112,67,22,.22)] transition hover:bg-[#865326] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#704316] sm:text-[14px] xl:mt-7 xl:min-h-[60px]"
+        disabled={isSubmitting}
+        className="mt-5 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-full bg-[#704316] px-4 text-[13px] font-extrabold text-white shadow-[0_8px_20px_rgba(112,67,22,.22)] transition hover:bg-[#865326] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#704316] disabled:cursor-not-allowed disabled:opacity-60 sm:text-[14px] xl:mt-7 xl:min-h-[60px]"
       >
         <Sparkles size={18} aria-hidden="true" />
-        Get AI Size Recommendation
-        <ArrowRight size={17} aria-hidden="true" />
+        {isSubmitting ? "Calculating..." : "Get Size Recommendation"}
+        {!isSubmitting && <ArrowRight size={17} aria-hidden="true" />}
       </button>
     </form>
   );

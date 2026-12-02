@@ -13,7 +13,7 @@ const highlights = [
   {
     icon: Shirt,
     title: "Personalized Outfits",
-    description: "AI-curated looks for your style",
+    description: "Live catalog matches for your style",
   },
   {
     icon: Shirt,
@@ -64,14 +64,14 @@ function RecommendationHero() {
           <div className="relative z-10 max-w-[470px] py-3 sm:py-5 lg:py-4">
             <p className="inline-flex items-center gap-2 rounded-full bg-[#fce8ce]/95 px-3 py-1.5 text-[11px] font-bold text-[#5f3b1e] sm:text-xs">
               <Sparkles size={15} aria-hidden="true" />
-              AI Outfitter Recommendations
+              Personal Style Matches
             </p>
             <h1 className="mt-4 max-w-[510px] font-display text-[clamp(34px,5vw,50px)] font-bold leading-[0.98] tracking-[-1.4px] text-[#51371e]">
-              Get AI-Powered Outfit Suggestions
+              Find Outfits for Your Style
             </h1>
             <p className="mt-3 max-w-[410px] text-[13px] leading-[1.55] text-[#2e241a] sm:text-sm">
-              Tell us your style, occasion, and preferences, and our AI will
-              create personalized outfit recommendations just for you.
+              Share your occasion and preferences to rank active products from
+              the current catalog.
             </p>
           </div>
 

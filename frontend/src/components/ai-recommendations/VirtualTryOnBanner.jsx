@@ -26,14 +26,14 @@ function VirtualTryOnBanner() {
             Try It on Virtually
           </h2>
           <p className="mt-1 text-[13px] leading-relaxed text-[#302319] sm:text-sm">
-            See how these outfits look on you with our AI Virtual Try-On.
+            Virtual try-on works only when an AI provider is configured.
           </p>
         </div>
         <Link
           to="/virtual-try-on"
           className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#704316] px-5 text-sm font-bold text-white shadow-sm transition hover:bg-[#8a5827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24]"
         >
-          Try Virtual Try-On
+          Check availability
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
       </div>

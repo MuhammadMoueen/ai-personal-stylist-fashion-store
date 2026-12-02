@@ -7,7 +7,7 @@ import {
   Sparkles,
   PartyPopper,
 } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import OutfitCard from "../../components/ai-recommendations/OutfitCard.jsx";
 import RecommendationHero from "../../components/ai-recommendations/RecommendationHero.jsx";
 import RecommendationPreferences from "../../components/ai-recommendations/RecommendationPreferences.jsx";
@@ -78,7 +78,6 @@ function AIRecommendationsPage() {
   const { addCatalogItemToCart, addToCart, toggleWishlist, wishlistIds } =
     useShopState();
   const { user } = useAuth();
-  const location = useLocation();
   const navigate = useNavigate();
 
   const requestRecommendations = useCallback(async (selected, signal) => {
@@ -105,7 +104,9 @@ function AIRecommendationsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void requestRecommendations(initialPreferences, controller.signal);
+    void Promise.resolve().then(() =>
+      requestRecommendations(initialPreferences, controller.signal),
+    );
     return () => controller.abort();
   }, [requestRecommendations]);
 

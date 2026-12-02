@@ -152,7 +152,7 @@ function RecommendationPreferences({
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#704316] px-5 text-[13px] font-bold text-white shadow-[0_4px_12px_rgba(83,49,22,0.15)] transition hover:bg-[#8a5827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24] active:translate-y-px motion-reduce:transition-none lg:whitespace-nowrap"
           >
             <Sparkles size={16} aria-hidden="true" />
-            Get AI Recommendations
+            Get Product Matches
           </button>
         </div>
       </form>

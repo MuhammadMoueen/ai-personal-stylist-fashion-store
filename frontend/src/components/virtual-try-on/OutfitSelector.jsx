@@ -1,8 +1,8 @@
 import { Check } from "lucide-react";
-import { outfitCategories } from "../../data/virtual-try-on/virtualTryOnData.js";
 
 function OutfitSelector({
   activeCategory,
+  categories,
   outfits,
   selectedOutfitId,
   onCategoryChange,
@@ -30,7 +30,7 @@ function OutfitSelector({
         aria-label="Filter outfits by category"
         className="mt-3 flex flex-wrap gap-1.5"
       >
-        {outfitCategories.map((category) => {
+        {categories.map((category) => {
           const isActive = activeCategory === category;
 
           return (
@@ -51,7 +51,8 @@ function OutfitSelector({
         })}
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-2.5">
+      {outfits.length ? (
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-2.5">
         {outfits.map((outfit) => {
           const isSelected = outfit.id === selectedOutfitId;
 
@@ -87,7 +88,12 @@ function OutfitSelector({
             </button>
           );
         })}
-      </div>
+        </div>
+      ) : (
+        <p className="mt-3 text-xs text-[#705a46]">
+          No catalog products are available in this category.
+        </p>
+      )}
     </section>
   );
 }

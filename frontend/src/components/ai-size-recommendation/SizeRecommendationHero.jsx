@@ -9,8 +9,8 @@ import modelImage from "../../assets/Model/AI  Size Recommendation/AI Size Recom
 const benefits = [
   {
     icon: Target,
-    title: "Accurate & Personalized",
-    description: "AI-powered size suggestions",
+    title: "Measurement-Based",
+    description: "Size suggestions from your measurements",
   },
   {
     icon: Undo2,
@@ -41,18 +41,17 @@ function SizeRecommendationHero({ formCard }) {
       <div className="relative z-10 mx-auto grid max-w-[1536px] items-stretch gap-5 px-5 py-8 sm:px-8 lg:px-8 xl:min-h-[680px] xl:grid-cols-[minmax(300px,.74fr)_minmax(340px,1.06fr)_minmax(400px,1fr)] xl:gap-3 xl:px-[4.75%] xl:py-0">
         <div className="relative z-20 flex min-w-0 flex-col justify-center py-2 xl:py-8">
           <p className="text-[13px] font-extrabold uppercase tracking-[.8px] text-[#713f1d]">
-            AI SIZE RECOMMENDATION
+            SIZE RECOMMENDATION
           </p>
           <h1 className="mt-4 max-w-[390px] font-display text-[46px] font-bold leading-[.96] tracking-[-1.8px] text-[#332116] sm:text-[52px] lg:text-[48px] xl:text-[58px]">
             Find Your
             <br />
             Perfect Size
             <br />
-            with AI
           </h1>
           <p className="mt-5 max-w-[370px] text-[14px] leading-[1.55] text-[#34271d] sm:text-[15px]">
-            Get an accurate size recommendation based on your body measurements,
-            fit preference, and garment type.
+            Get a measurement-based size estimate using your body measurements
+            and fit preference.
           </p>
 
           <div className="mt-5 grid gap-2">

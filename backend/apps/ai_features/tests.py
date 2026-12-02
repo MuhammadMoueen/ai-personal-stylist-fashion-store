@@ -10,6 +10,7 @@ from PIL import Image
 from rest_framework.test import APITestCase
 
 from apps.catalog.models import Category, Product
+from .models import TryOnRequest
 from .services import TryOnProvider
 
 
@@ -39,6 +40,17 @@ class AIFeatureAPITests(APITestCase):
         )
 
     def test_outfit_recommendation_filters_active_catalog_data(self):
+        untracked = Product.objects.create(
+            name="Untracked Catalog Shirt",
+            sku="AF-UNTRACKED-001",
+            regular_price="4500",
+            category=self.category,
+            colors=["Brown"],
+            stock_quantity=0,
+            stock_is_tracked=False,
+            status=Product.Status.ACTIVE,
+            storefront_data={"tags": ["casual"]},
+        )
         response = self.client.post(
             "/api/v1/ai/recommendations/",
             {"occasion": "Casual", "style": "Modern", "season": "Winter", "color": "Brown"},
@@ -47,7 +59,11 @@ class AIFeatureAPITests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["fallback_used"], True)
         self.assertGreaterEqual(response.data["count"], 1)
-        self.assertEqual(response.data["recommendations"][0]["product_id"], self.product.id)
+        recommendation_ids = [
+            item["product_id"] for item in response.data["recommendations"]
+        ]
+        self.assertIn(self.product.id, recommendation_ids)
+        self.assertIn(untracked.id, recommendation_ids)
 
         archived = Product.objects.create(
             name="Archived Jacket",
@@ -181,6 +197,33 @@ class AIFeatureAPITests(APITestCase):
         denied = self.client.get(f"/api/v1/ai/try-on/{record_id}/")
         self.assertEqual(denied.status_code, 404)
 
+    @patch("apps.ai_features.views.TryOnProvider.generate")
+    def test_tryon_persists_provider_result_url_and_removes_uploaded_photo(self, generate):
+        generate.return_value = {
+            "status": "completed",
+            "provider_status": "completed",
+            "provider_reference": "provider-result-456",
+            "result_url": "https://provider.example/results/456.png",
+        }
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            "/api/v1/ai/try-on/",
+            {
+                "product_id": self.product.id,
+                "garment_label": "Brown Casual Jacket",
+                "input_image": uploaded_image(),
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 200)
+        record = TryOnRequest.objects.get(pk=response.data["id"])
+        self.assertEqual(
+            record.provider_result_url,
+            "https://provider.example/results/456.png",
+        )
+        self.assertEqual(response.data["result_url"], record.provider_result_url)
+        self.assertFalse(record.input_image)
+
 
 class TryOnProviderResilienceTests(APITestCase):
     def setUp(self):
@@ -215,6 +258,24 @@ class TryOnProviderResilienceTests(APITestCase):
                 return b"not-json"
 
         urlopen.return_value = InvalidResponse()
+        result = TryOnProvider().generate(self.image_path)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["provider_status"], "invalid_provider_response")
+
+    @patch.dict(os.environ, {"TRYON_PROVIDER_URL": "https://provider.example/try-on"})
+    @patch("apps.ai_features.services.urllib.request.urlopen")
+    def test_provider_rejects_non_http_result_urls(self, urlopen):
+        class InvalidUrlResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"result_url": "javascript:alert(1)"}'
+
+        urlopen.return_value = InvalidUrlResponse()
         result = TryOnProvider().generate(self.image_path)
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["provider_status"], "invalid_provider_response")

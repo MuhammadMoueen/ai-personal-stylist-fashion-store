@@ -214,11 +214,15 @@ class TryOnView(APIView):
             if first_image:
                 garment_image_url = request.build_absolute_uri(first_image.image.url)
 
-        result = TryOnProvider().generate(
-            tryon.input_image.path,
-            garment_name=tryon.garment_label,
-            garment_image_url=garment_image_url,
-        )
+        try:
+            result = TryOnProvider().generate(
+                tryon.input_image.path,
+                garment_name=tryon.garment_label,
+                garment_image_url=garment_image_url,
+            )
+        finally:
+            tryon.input_image.delete(save=False)
+            tryon.save(update_fields=["input_image", "updated_at"])
         tryon.status = result["status"]
         tryon.provider_status = result["provider_status"]
         tryon.error_message = result.get("error", "")

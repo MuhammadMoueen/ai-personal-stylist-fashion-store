@@ -10,8 +10,8 @@ const steps = [
   {
     number: "2",
     icon: Cpu,
-    title: "AI Analysis",
-    description: "Our AI analyzes your data and garment fit.",
+    title: "Measurement Rules",
+    description: "The service compares measurements with its supported size ranges.",
   },
   {
     number: "3",
@@ -29,7 +29,7 @@ function SizeRecommendationHowItWorks() {
           How It Works?
         </h2>
         <p className="mt-3 text-[14px] leading-relaxed sm:text-[15px]">
-          Get your perfect size in 3 simple steps.
+          Get a size estimate in 3 simple steps.
         </p>
       </div>
 
