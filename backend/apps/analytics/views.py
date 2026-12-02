@@ -86,10 +86,14 @@ class DashboardOverviewView(APIView):
                 ).count(),
                 "paid_orders": Payment.objects.filter(status=Payment.Status.PAID).count(),
                 "low_stock_products": Product.objects.filter(
+                    stock_is_tracked=True,
                     stock_quantity__gt=0,
                     stock_quantity__lte=10,
                 ).count(),
-                "out_of_stock_products": Product.objects.filter(stock_quantity=0).count(),
+                "out_of_stock_products": Product.objects.filter(
+                    stock_is_tracked=True,
+                    stock_quantity=0,
+                ).count(),
                 "range": {
                     "start_date": start.isoformat(),
                     "end_date": end.isoformat(),
@@ -235,6 +239,7 @@ class ProductAnalyticsView(APIView):
                         "stock_quantity": product.stock_quantity,
                     }
                     for product in Product.objects.filter(
+                        stock_is_tracked=True,
                         stock_quantity__gt=0,
                         stock_quantity__lte=10,
                     ).order_by("stock_quantity", "name")[:top_limit]
@@ -246,7 +251,10 @@ class ProductAnalyticsView(APIView):
                         "sku": product.sku,
                         "stock_quantity": 0,
                     }
-                    for product in Product.objects.filter(stock_quantity=0).order_by("name")[:top_limit]
+                    for product in Product.objects.filter(
+                        stock_is_tracked=True,
+                        stock_quantity=0,
+                    ).order_by("name")[:top_limit]
                 ],
             }
         )
