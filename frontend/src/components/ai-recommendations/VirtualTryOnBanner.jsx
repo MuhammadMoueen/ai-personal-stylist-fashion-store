@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import tryOnImage from "../../assets/Model/AI-Recommendations/footer/footer pic.png";
+import tryOnImage from "../../assets/Model/AI-Recommendations/footer/footer pic.webp";
 
 function VirtualTryOnBanner() {
   return (

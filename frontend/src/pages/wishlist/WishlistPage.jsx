@@ -1,11 +1,77 @@
+import { useEffect, useState } from "react";
 import { Heart, ShoppingBag, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useShopState } from "../../context/useShopState.js";
-import { getProductImage, getProductSlug, shopProducts } from "../../data/shopProducts.js";
+import {
+  getProductImage,
+  getProductSlug,
+} from "../../data/shopProducts.js";
+import { mapCatalogProduct } from "../../data/catalogProducts.js";
+import { apiRequest } from "../../lib/apiClient.js";
 
 function WishlistPage() {
   const { toggleWishlist, wishlistIds } = useShopState();
-  const products = shopProducts.filter((product) => wishlistIds.has(product.id));
+  const wishlistKey = [...wishlistIds].sort().join("|");
+  const [catalogState, setCatalogState] = useState({
+    key: "",
+    products: [],
+    error: "",
+  });
+  const catalogProducts =
+    catalogState.key === wishlistKey ? catalogState.products : [];
+  const catalogError =
+    catalogState.key === wishlistKey ? catalogState.error : "";
+  const isLoadingCatalog = Boolean(
+    wishlistKey && catalogState.key !== wishlistKey,
+  );
+
+  useEffect(() => {
+    if (!wishlistKey) return undefined;
+
+    const controller = new AbortController();
+    const loadCatalogProducts = async () => {
+      const results = await Promise.allSettled(
+        wishlistKey.split("|").map(async (productId) => {
+          if (productId.startsWith("catalog:")) {
+            const slug = productId.slice("catalog:".length);
+            return mapCatalogProduct(
+              await apiRequest(`/products/${encodeURIComponent(slug)}/`, {
+                signal: controller.signal,
+              }),
+            );
+          }
+          const response = await apiRequest(
+            `/products/?legacy_id=${encodeURIComponent(productId)}`,
+            { signal: controller.signal },
+          );
+          const products = Array.isArray(response)
+            ? response
+            : response.results || [];
+          const product = products.find((item) => item.legacy_id === productId);
+          if (!product) throw new Error(`Saved product "${productId}" was not found.`);
+          return mapCatalogProduct(product);
+        }),
+      );
+      if (controller.signal.aborted) return;
+
+      const loadedProducts = results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      );
+      const errors = results
+        .filter((result) => result.status === "rejected")
+        .map((result) => result.reason.message);
+      setCatalogState({
+        key: wishlistKey,
+        products: loadedProducts,
+        error: errors.join(" "),
+      });
+    };
+
+    void loadCatalogProducts();
+    return () => controller.abort();
+  }, [wishlistKey]);
+
+  const products = catalogProducts;
 
   return (
     <main className="w-full flex-1 bg-[#fffaf6] text-[#21170f]">
@@ -17,7 +83,22 @@ function WishlistPage() {
           My Wishlist
         </h1>
 
-        {products.length === 0 ? (
+        {catalogError && (
+          <p
+            role="alert"
+            className="mt-4 rounded-xl border border-[#dfb1a5] bg-[#fff0ec] px-4 py-3 text-sm text-[#9a3f35]"
+          >
+            Some catalog wishlist products could not be loaded: {catalogError}
+          </p>
+        )}
+
+        {isLoadingCatalog && (
+          <p role="status" className="mt-5 text-sm text-[#604a36]">
+            Loading saved catalog products...
+          </p>
+        )}
+
+        {!isLoadingCatalog && products.length === 0 ? (
           <section className="mt-6 rounded-2xl border border-[#ead9ca] bg-[#fffaf6] px-5 py-12 text-center shadow-sm">
             <Heart
               size={38}
@@ -57,7 +138,7 @@ function WishlistPage() {
                       src={getProductImage(product)}
                       alt={product.name}
                       loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                      className="h-full w-full object-contain p-2 transition-transform duration-500 group-hover:scale-[1.04]"
                     />
                   </Link>
                   <button

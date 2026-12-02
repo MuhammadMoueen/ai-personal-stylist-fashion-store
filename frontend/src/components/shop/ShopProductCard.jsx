@@ -33,12 +33,18 @@ function ShopProductCard({
           aria-label={`View ${product.name}`}
           className="block h-full w-full"
         >
-          <img
-            src={getProductImage(product)}
-            alt={product.name}
-            loading="lazy"
-            className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.04]"
-          />
+          {getProductImage(product) ? (
+            <img
+              src={getProductImage(product)}
+              alt={product.name}
+              loading="lazy"
+              className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.04]"
+            />
+          ) : (
+            <span className="grid h-full place-items-center text-xs text-[#694e35]">
+              Product image unavailable
+            </span>
+          )}
         </Link>
         {!isAvailable && (
           <span className="absolute bottom-2 left-2 rounded-full bg-[#342113]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
@@ -77,16 +83,22 @@ function ShopProductCard({
           {product.name}
           </Link>
         </h2>
-        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#765b42]">
-          <Star
-            aria-hidden="true"
-            size={13}
-            fill="currentColor"
-            className="text-[#c58d32]"
-          />
-          <span className="font-semibold text-[#4e3824]">{product.rating}</span>
-          <span>({product.reviewCount})</span>
-        </div>
+        {product.rating !== null && (
+          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#765b42]">
+            <Star
+              aria-hidden="true"
+              size={13}
+              fill="currentColor"
+              className="text-[#c58d32]"
+            />
+            <span className="font-semibold text-[#4e3824]">
+              {product.rating.toFixed(1)}
+            </span>
+            {product.reviewCount !== null && (
+              <span>({product.reviewCount})</span>
+            )}
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="text-sm font-extrabold text-[#382314]">
             PKR {product.price.toLocaleString("en-PK")}

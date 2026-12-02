@@ -1,5 +1,5 @@
 import { ArrowRight, Camera } from "lucide-react";
-import { virtualTryOnHeroBackground } from "./virtualTryOnData.js";
+import { virtualTryOnHeroBackground } from "../../data/virtual-try-on/virtualTryOnData.js";
 
 function VirtualTryOnCTA({ onTryOnNow }) {
   return (

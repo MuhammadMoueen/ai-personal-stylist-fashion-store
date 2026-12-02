@@ -12,9 +12,11 @@ import {
   Tag,
   UserRound,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import logo from "../../assets/images/logo/logo.webp";
 import signupBackground from "../../assets/images/auth/signup-background.webp";
+import { useAuth } from "../../context/useAuth.js";
+import { API_BASE_URL } from "../../lib/apiClient.js";
 
 const benefits = [
   { icon: Tag, title: "Get 10% OFF", detail: "on your first order" },
@@ -39,12 +41,13 @@ function AuthField({ id, label, icon: Icon, type = "text", trailing, ...props })
   );
 }
 
-function SocialButton({ provider, onClick }) {
+function SocialButton({ provider, label, onClick, disabled }) {
   return (
     <button
       type="button"
-      onClick={() => onClick(`${provider} authentication is not connected yet. Please use the email form.`)}
-      className="flex min-h-[54px] min-w-0 items-center justify-center gap-3 whitespace-normal rounded-full border border-[#dfc6ad] bg-white/70 px-3 text-[14px] font-semibold text-[#21170f] hover:bg-white sm:text-[15px]"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex min-h-[54px] min-w-0 items-center justify-center gap-3 whitespace-normal rounded-full border border-[#dfc6ad] bg-white/70 px-3 text-[14px] font-semibold text-[#21170f] hover:bg-white disabled:cursor-not-allowed disabled:opacity-60 sm:text-[15px]"
     >
       {provider === "Google" ? (
         <span aria-hidden="true" className="font-bold text-[21px] text-[#4285f4]">
@@ -53,7 +56,7 @@ function SocialButton({ provider, onClick }) {
       ) : (
         <Apple aria-hidden="true" size={21} fill="currentColor" />
       )}
-      <span className="min-w-0">Continue with {provider}</span>
+      <span className="min-w-0">{label}</span>
     </button>
   );
 }
@@ -63,9 +66,29 @@ function AuthPage({ mode }) {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const [status, setStatus] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleRedirecting, setIsGoogleRedirecting] = useState(false);
+  const { signIn, signUp } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const showStatus = (message) => setStatus(message);
-  const handleSubmit = (event) => {
+  const startGoogleSignIn = () => {
+    setStatus("");
+    setIsGoogleRedirecting(true);
+    const from = location.state?.from;
+    const next = from?.pathname
+      ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+      : "";
+    const query = new URLSearchParams();
+    if (next) query.set("next", next);
+    const queryString = query.toString();
+    window.location.assign(
+      `${API_BASE_URL}/auth/google/start/${queryString ? `?${queryString}` : ""}`,
+    );
+  };
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
 
@@ -77,11 +100,29 @@ function AuthPage({ mode }) {
       return;
     }
 
-    setStatus(
-      isSignup
-        ? "Your details are valid, but account creation is not connected yet."
-        : "Your details are valid, but sign-in is not connected yet.",
-    );
+    setIsSubmitting(true);
+    setStatus("");
+    try {
+      const user = isSignup
+        ? await signUp({
+            full_name: String(formData.get("fullName") || ""),
+            email: String(formData.get("email") || ""),
+            password: String(formData.get("password") || ""),
+          })
+        : await signIn({
+            email: String(formData.get("email") || ""),
+            password: String(formData.get("password") || ""),
+          });
+      navigate(
+        location.state?.from?.pathname ??
+          (user.is_staff ? "/admin/dashboard" : "/"),
+        { replace: true },
+      );
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const inputClassName =
@@ -260,10 +301,17 @@ function AuthPage({ mode }) {
 
             <button
               type="submit"
-              className="flex min-h-[56px] items-center justify-center gap-3 rounded-full bg-gradient-to-r from-[#794409] to-[#633500] px-5 text-[17px] font-bold text-white shadow-sm hover:brightness-110 sm:text-[19px]"
+              disabled={isSubmitting}
+              className="flex min-h-[56px] items-center justify-center gap-3 rounded-full bg-gradient-to-r from-[#794409] to-[#633500] px-5 text-[17px] font-bold text-white shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 sm:text-[19px]"
             >
-              {isSignup ? "Register Now" : "Login"}
-              <ArrowRight aria-hidden="true" size={24} />
+              {isSubmitting
+                ? isSignup
+                  ? "Creating account..."
+                  : "Signing in..."
+                : isSignup
+                  ? "Register Now"
+                  : "Login"}
+              {!isSubmitting && <ArrowRight aria-hidden="true" size={24} />}
             </button>
           </form>
 
@@ -273,8 +321,26 @@ function AuthPage({ mode }) {
             <span className="h-px flex-1 bg-[#dfc6ad]" />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-            <SocialButton provider="Google" onClick={showStatus} />
-            <SocialButton provider="Apple" onClick={showStatus} />
+            <SocialButton
+              provider="Google"
+              label={
+                isGoogleRedirecting
+                  ? "Redirecting to Google..."
+                  : isSignup
+                    ? "Sign up with Google"
+                    : "Continue with Google"
+              }
+              onClick={startGoogleSignIn}
+              disabled={isSubmitting || isGoogleRedirecting}
+            />
+            <SocialButton
+              provider="Apple"
+              label="Continue with Apple"
+              onClick={() =>
+                showStatus("Apple authentication is not connected yet. Please use the email form.")
+              }
+              disabled={isSubmitting || isGoogleRedirecting}
+            />
           </div>
 
           {status && (

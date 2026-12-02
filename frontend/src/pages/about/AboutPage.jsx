@@ -18,8 +18,8 @@ import {
 import { Link } from "react-router-dom";
 import aboutStory from "../../assets/images/about/about-story.webp";
 import aboutValues from "../../assets/images/about/about-values.webp";
-import heroBackground from "../../assets/images/home/hero-section/hero back.webp";
-import heroModel from "../../assets/images/home/hero-section/hero pic.webp";
+import heroBackground from "../../assets/images/home/hero-section/Sunlit Beige Interior with Plants.webp";
+import heroModel from "../../assets/images/home/hero-section/Confident_Woman_in_Camel_Blazer-removebg-preview.webp";
 
 const statistics = [
   { icon: CalendarDays, value: "2026", label: "Founded" },

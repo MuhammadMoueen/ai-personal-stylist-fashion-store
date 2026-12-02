@@ -1,0 +1,8 @@
+Django>=6.1,<6.2
+djangorestframework>=3.16,<4
+django-cors-headers>=4.9,<5
+drf-spectacular>=0.30,<1
+python-dotenv>=1.2,<2
+django-filter>=25,<27
+Pillow>=12,<14
+google-auth-oauthlib>=1.2,<2

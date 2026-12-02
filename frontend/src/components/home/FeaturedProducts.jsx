@@ -1,22 +1,45 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Heart } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useShopState } from "../../context/useShopState.js";
 import {
-  featuredProductIds,
   getProductImage,
   getProductSlug,
   isProductAvailable,
-  shopProducts,
 } from "../../data/shopProducts.js";
-
-const featuredProducts = featuredProductIds
-  .map((id) => shopProducts.find((product) => product.id === id))
-  .filter(Boolean);
+import { mapCatalogProduct, fetchAllCatalogProducts } from "../../data/catalogProducts.js";
 
 function FeaturedProducts() {
   const [integrationStatus, setIntegrationStatus] = useState("");
+  const [featuredProducts, setFeaturedProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const { toggleWishlist, wishlistIds } = useShopState();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadFeaturedProducts = async () => {
+      try {
+        const products = await fetchAllCatalogProducts(
+          "/products/?featured=true&ordering=featured_position",
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setFeaturedProducts(products.map(mapCatalogProduct));
+          setLoadError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setLoadError(error.message || "Featured products could not be loaded.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+
+    void loadFeaturedProducts();
+    return () => controller.abort();
+  }, []);
 
   const handleToggleWishlist = (product) => {
     if (!toggleWishlist(product.id)) {
@@ -54,9 +77,19 @@ function FeaturedProducts() {
           </Link>
         </div>
 
+        {isLoading ? (
+          <p role="status" className="py-8 text-center text-sm text-[#694e35]">
+            Loading featured products...
+          </p>
+        ) : loadError ? (
+          <p role="alert" className="rounded-xl border border-[#dfb1a5] bg-[#fff0ec] px-4 py-3 text-sm text-[#9a3f35]">
+            {loadError}
+          </p>
+        ) : featuredProducts.length ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6 lg:gap-4">
           {featuredProducts.map((product) => {
             const isWishlisted = wishlistIds.has(product.id);
+            const image = getProductImage(product);
 
             return (
               <article
@@ -68,12 +101,18 @@ function FeaturedProducts() {
                   aria-label={`View ${product.name}`}
                   className="relative block aspect-[4/4.5] overflow-hidden"
                 >
-                  <img
-                    src={getProductImage(product)}
-                    alt={product.name}
-                    loading="lazy"
-                    className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
-                  />
+                  {image ? (
+                    <img
+                      src={image}
+                      alt={product.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                    />
+                  ) : (
+                    <span className="grid h-full place-items-center text-xs text-[#694e35]">
+                      Product image unavailable
+                    </span>
+                  )}
                 </Link>
 
                 <button
@@ -124,6 +163,11 @@ function FeaturedProducts() {
             );
           })}
         </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-[#694e35]">
+            No featured products are available right now.
+          </p>
+        )}
 
         {integrationStatus && (
           <p role="status" className="mt-4 text-sm text-[#593719]">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BriefcaseBusiness,
   Plane,
@@ -7,12 +7,15 @@ import {
   Sparkles,
   PartyPopper,
 } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import OutfitCard from "../../components/ai-recommendations/OutfitCard.jsx";
 import RecommendationHero from "../../components/ai-recommendations/RecommendationHero.jsx";
 import RecommendationPreferences from "../../components/ai-recommendations/RecommendationPreferences.jsx";
 import VirtualTryOnBanner from "../../components/ai-recommendations/VirtualTryOnBanner.jsx";
-import { recommendationOutfits } from "../../components/ai-recommendations/recommendationData.js";
+import { useAuth } from "../../context/useAuth.js";
 import { useShopState } from "../../context/useShopState.js";
+import { mapCatalogProduct } from "../../data/catalogProducts.js";
+import { apiRequest } from "../../lib/apiClient.js";
 
 const categoryTabs = [
   { name: "All Looks", icon: Sparkles },
@@ -31,45 +34,90 @@ const initialPreferences = {
   color: "Brown",
 };
 
-function getPreferenceScore(outfit, preferences) {
-  if (!preferences) return 0;
+function mapRecommendation(item) {
+  const product = mapCatalogProduct({
+    id: item.product_id,
+    legacy_id: item.legacy_id,
+    slug: item.slug,
+    name: item.name,
+    description: item.description,
+    sku: "",
+    regular_price: item.regular_price,
+    sale_price: item.sale_price,
+    effective_price: item.effective_price,
+    category: item.category ? { name: item.category } : null,
+    colors: item.colors || [],
+    sizes: item.sizes || [],
+    stock_quantity: item.stock_quantity,
+    stock_is_tracked: item.stock_is_tracked,
+    storefront_data: { tags: item.tags || [] },
+    images: item.image
+      ? [{ image: item.image, alt_text: item.name }]
+      : [],
+    variants: [],
+  });
+  const image = product.images[0]?.src || "";
 
-  return (
-    Number(outfit.occasions.includes(preferences.occasion)) +
-    Number(outfit.styles.includes(preferences.style)) +
-    Number(outfit.seasons.includes(preferences.season)) +
-    Number(outfit.colors.includes(preferences.color))
-  );
+  return {
+    ...product,
+    mainImage: image,
+    items: image ? [{ src: image, alt: item.name }] : [],
+    description: item.explanation || product.description,
+  };
 }
 
 function AIRecommendationsPage() {
   const [preferences, setPreferences] = useState(initialPreferences);
-  const [appliedPreferences, setAppliedPreferences] = useState(null);
+  const [appliedPreferences, setAppliedPreferences] = useState(initialPreferences);
+  const [recommendations, setRecommendations] = useState([]);
   const [activeCategory, setActiveCategory] = useState("All Looks");
-  const [favoriteIds, setFavoriteIds] = useState(() => new Set());
-  const [rotation, setRotation] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [preferenceMessage, setPreferenceMessage] = useState("");
-  const [cartMessage, setCartMessage] = useState("");
-  const { addRecommendationOutfitToCart } = useShopState();
+  const [actionMessage, setActionMessage] = useState("");
+  const { addCatalogItemToCart, addToCart, toggleWishlist, wishlistIds } =
+    useShopState();
+  const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const requestRecommendations = useCallback(async (selected, signal) => {
+    try {
+      const response = await apiRequest("/ai/recommendations/", {
+        method: "POST",
+        body: selected,
+        signal,
+      });
+      if (signal?.aborted) return;
+      setRecommendations((response.recommendations || []).map(mapRecommendation));
+      setPreferenceMessage(response.message || "");
+      setLoadError("");
+    } catch (error) {
+      if (!signal?.aborted) {
+        setLoadError(error.message || "Recommendations could not be loaded.");
+        setRecommendations([]);
+        setPreferenceMessage("");
+      }
+    } finally {
+      if (!signal?.aborted) setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void requestRecommendations(initialPreferences, controller.signal);
+    return () => controller.abort();
+  }, [requestRecommendations]);
 
   const visibleOutfits = useMemo(() => {
-    const categoryMatches = recommendationOutfits.filter(
-      (outfit) =>
-        activeCategory === "All Looks" ||
-        outfit.categories.includes(activeCategory),
+    if (activeCategory === "All Looks") return recommendations;
+    const category = activeCategory.toLowerCase();
+    return recommendations.filter(
+      (product) =>
+        product.tags.some((tag) => tag.toLowerCase() === category) ||
+        product.category.toLowerCase() === category,
     );
-    const sorted = appliedPreferences
-      ? [...categoryMatches].sort(
-          (first, second) =>
-            getPreferenceScore(second, appliedPreferences) -
-            getPreferenceScore(first, appliedPreferences),
-        )
-      : categoryMatches;
-
-    if (sorted.length < 2) return sorted;
-    const start = rotation % sorted.length;
-    return [...sorted.slice(start), ...sorted.slice(0, start)];
-  }, [activeCategory, appliedPreferences, rotation]);
+  }, [activeCategory, recommendations]);
 
   const handlePreferenceChange = (event) => {
     const { name, value } = event.target;
@@ -81,36 +129,53 @@ function AIRecommendationsPage() {
     const selected = { ...preferences };
     setAppliedPreferences(selected);
     setActiveCategory("All Looks");
-    setRotation(0);
-    setPreferenceMessage(
-      `Sample recommendations updated for ${selected.occasion}, ${selected.style}, ${selected.season}, and ${selected.color}.`,
+    setIsLoading(true);
+    setLoadError("");
+    setActionMessage("");
+    void requestRecommendations(selected);
+  };
+
+  const handleToggleFavorite = (product) => {
+    if (!toggleWishlist(product.id)) {
+      setActionMessage("This product could not be saved to your wishlist.");
+      return;
+    }
+    setActionMessage(
+      wishlistIds.has(product.id)
+        ? `${product.name} removed from your wishlist.`
+        : `${product.name} saved to your wishlist.`,
     );
-    setCartMessage("");
   };
 
-  const handleToggleFavorite = (outfitId) => {
-    setFavoriteIds((current) => {
-      const next = new Set(current);
-      if (next.has(outfitId)) next.delete(outfitId);
-      else next.add(outfitId);
-      return next;
-    });
-  };
-
-  const handleAddToCart = (outfit) => {
-    if (!addRecommendationOutfitToCart(outfit)) {
-      setCartMessage(`${outfit.name} could not be added to your cart.`);
+  const handleAddToCart = async (product) => {
+    if (product.sizes.length || product.colors.length || product.variants.length) {
+      navigate(`/product/${product.slug}`);
       return;
     }
 
-    setCartMessage(`${outfit.name} added to your cart.`);
-    setPreferenceMessage("");
+    try {
+      if (user) {
+        await addCatalogItemToCart({
+          product_id: product.catalogId,
+          variant_id: null,
+          color: "",
+          size: "",
+          quantity: 1,
+        });
+      } else if (!addToCart(product)) {
+        throw new Error("This product could not be added to your cart.");
+      }
+      setActionMessage(`${product.name} added to your cart.`);
+    } catch (error) {
+      setActionMessage(error.message || "This product could not be added to your cart.");
+    }
   };
 
-  const handleGenerateMore = () => {
-    setRotation((current) => current + 1);
-    setCartMessage("");
-    setPreferenceMessage("Showing another arrangement of the sample looks.");
+  const handleRefresh = () => {
+    setIsLoading(true);
+    setLoadError("");
+    setActionMessage("");
+    void requestRecommendations(appliedPreferences);
   };
 
   return (
@@ -132,13 +197,17 @@ function AIRecommendationsPage() {
             id="outfit-recommendations-heading"
             className="font-display text-[25px] font-bold leading-tight tracking-[-0.4px] text-[#2d1c11] sm:text-[29px]"
           >
-            Your AI Outfit Recommendations
+            Your Outfit Recommendations
           </h2>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fbe6cc] px-3 py-1.5 text-[10px] font-semibold text-[#503419] sm:text-[11px]">
             <Sparkles size={13} aria-hidden="true" />
-            Generated for You
+            Live catalog matches
           </span>
         </div>
+        <p className="mt-2 text-xs leading-relaxed text-[#604a36]">
+          Results are ranked from your preferences and active product data. No external
+          generative AI provider is configured for this feature.
+        </p>
 
         <div
           role="group"
@@ -154,8 +223,7 @@ function AIRecommendationsPage() {
                 aria-pressed={isActive}
                 onClick={() => {
                   setActiveCategory(name);
-                  setRotation(0);
-                  setCartMessage("");
+                  setActionMessage("");
                 }}
                 className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24] sm:min-w-[104px] sm:px-4 sm:text-xs ${
                   isActive
@@ -170,47 +238,57 @@ function AIRecommendationsPage() {
           })}
         </div>
 
-        {cartMessage && (
+        {actionMessage && (
           <p
             className="mt-2 text-xs font-medium text-[#704316]"
             role="status"
             aria-live="polite"
           >
-            {cartMessage}
+            {actionMessage}
           </p>
         )}
 
-        {visibleOutfits.length > 0 ? (
+        {loadError ? (
+          <p role="alert" className="mt-4 rounded-xl bg-[#fff0ed] p-4 text-sm text-[#8d2b24]">
+            {loadError}
+          </p>
+        ) : isLoading ? (
+          <p role="status" className="mt-4 text-sm text-[#604a36]">
+            Loading catalog recommendations...
+          </p>
+        ) : visibleOutfits.length > 0 ? (
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4 lg:gap-3.5">
-            {visibleOutfits.map((outfit, index) => (
+            {visibleOutfits.map((product, index) => (
               <OutfitCard
-                key={outfit.id}
-                outfit={outfit}
-                isFavorite={favoriteIds.has(outfit.id)}
-                isAiPick={
-                  appliedPreferences
-                    ? index === 0
-                    : Boolean(outfit.isAiPick)
+                key={product.id}
+                outfit={product}
+                isFavorite={wishlistIds.has(product.id)}
+                isAiPick={index === 0}
+                requiresOptions={
+                  Boolean(product.sizes.length || product.colors.length || product.variants.length)
                 }
-                onToggleFavorite={() => handleToggleFavorite(outfit.id)}
-                onAddToCart={() => handleAddToCart(outfit)}
+                onToggleFavorite={() => handleToggleFavorite(product)}
+                onAddToCart={() => void handleAddToCart(product)}
               />
             ))}
           </div>
         ) : (
           <p className="mt-4 rounded-2xl border border-[#efdfcf] bg-[#fffaf5] p-6 text-center text-sm text-[#604a36]">
-            No outfits match this category yet.
+            {recommendations.length
+              ? `No catalog products match the ${activeCategory} filter.`
+              : "No active, available products match these preferences yet."}
           </p>
         )}
 
         <div className="mt-6 flex justify-center">
           <button
             type="button"
-            onClick={handleGenerateMore}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-[#8a5a36] bg-transparent px-5 text-xs font-semibold text-[#3d2818] transition hover:bg-[#f5e5d6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24] active:translate-y-px sm:min-w-[196px] sm:text-sm"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-[#8a5a36] bg-transparent px-5 text-xs font-semibold text-[#3d2818] transition hover:bg-[#f5e5d6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 sm:min-w-[196px] sm:text-sm"
           >
             <RefreshCw size={15} aria-hidden="true" />
-            Generate More Looks
+            Refresh Recommendations
           </button>
         </div>
       </section>

@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { outfitCategories } from "./virtualTryOnData.js";
+import { outfitCategories } from "../../data/virtual-try-on/virtualTryOnData.js";
 
 function OutfitSelector({
   activeCategory,

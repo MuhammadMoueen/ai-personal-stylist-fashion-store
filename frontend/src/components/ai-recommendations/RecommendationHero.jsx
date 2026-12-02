@@ -6,8 +6,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import heroBackground from "../../assets/Model/AI-Recommendations/hero-section/Hero Background.png";
-import heroModel from "../../assets/Model/AI-Recommendations/hero-section/Hero Section Pic.png";
+import heroBackground from "../../assets/Model/AI-Recommendations/hero-section/Hero Background.webp";
+import heroModel from "../../assets/Model/AI-Recommendations/hero-section/Hero Section Pic.webp";
 
 const highlights = [
   {

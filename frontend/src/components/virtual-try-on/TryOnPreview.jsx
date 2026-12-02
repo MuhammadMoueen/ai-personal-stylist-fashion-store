@@ -5,7 +5,7 @@ import {
   LoaderCircle,
   Sparkles,
 } from "lucide-react";
-import { modelPreviews } from "./virtualTryOnData.js";
+import { modelPreviews } from "../../data/virtual-try-on/virtualTryOnData.js";
 
 function TryOnPreview({
   selectedOutfit,

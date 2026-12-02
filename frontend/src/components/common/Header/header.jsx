@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Search,
   Heart,
@@ -8,22 +8,67 @@ import {
   ChevronDown,
   Menu,
   X,
+  Settings,
+  LogOut,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import logo from "../../../assets/images/logo/logo.webp";
 import { useShopState } from "../../../context/useShopState.js";
+import { useAuth } from "../../../context/useAuth.js";
 
 const navLinkClass =
   "inline-flex items-center gap-1 rounded-xl px-4 py-3 text-[14px] font-semibold text-[#21170f] transition-colors duration-200 hover:bg-transparent hover:text-[#a66b24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a66b24]";
 
 function Header({ activePage = "home" }) {
   const { cartCount, wishlistCount } = useShopState();
+  const { isAuthenticated, signOut } = useAuth();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [stylistOpen, setStylistOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const profileMenuRef = useRef(null);
+  const mobileProfileMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!profileOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(event.target) &&
+        (!mobileProfileMenuRef.current ||
+          !mobileProfileMenuRef.current.contains(event.target))
+      ) {
+        setProfileOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setProfileOpen(false);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileOpen]);
+
+  const handleLogout = async () => {
+    setLogoutError("");
+    try {
+      if (isAuthenticated) await signOut();
+      setProfileOpen(false);
+      setMobileMenuOpen(false);
+      navigate("/login");
+    } catch (error) {
+      setLogoutError(error.message);
+    }
+  };
 
   const handleSearch = (event) => {
     event.preventDefault();
@@ -222,25 +267,131 @@ function Header({ activePage = "home" }) {
             </span>
           </Link>
 
-          <Link
-            to="/login"
-            aria-label="My Account"
-            className="text-[#21170f] transition-colors duration-200 hover:bg-transparent hover:text-[#a66b24]"
-          >
-            <UserRound size={25} strokeWidth={1.8} />
-          </Link>
+          <div ref={profileMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen((open) => !open);
+                setShopOpen(false);
+                setStylistOpen(false);
+              }}
+              aria-label="My Account"
+              aria-expanded={profileOpen}
+              aria-haspopup="menu"
+              className="grid h-10 w-10 place-items-center rounded-full text-[#21170f] transition-colors duration-200 hover:bg-transparent hover:text-[#a66b24]"
+            >
+              <UserRound size={25} strokeWidth={1.8} />
+            </button>
+            {profileOpen && (
+              <div
+                role="menu"
+                aria-label="Account menu"
+                className="absolute right-0 top-full z-[100] mt-2 w-52 origin-top-right rounded-[14px] border border-[#ead9ca] bg-[#fffaf6] p-2 shadow-[0_14px_34px_rgba(83,48,16,.16)] transition"
+              >
+                {logoutError && (
+                  <p role="alert" className="px-3 py-2 text-xs text-[#8a3d2e]">
+                    {logoutError}
+                  </p>
+                )}
+                <Link
+                  to="/profile"
+                  onClick={() => setProfileOpen(false)}
+                  role="menuitem"
+                  className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] transition-colors hover:bg-[#f6eadb] hover:text-[#704316]"
+                >
+                  <UserRound size={18} aria-hidden="true" />
+                  My Profile
+                </Link>
+                <Link
+                  to="/settings"
+                  onClick={() => setProfileOpen(false)}
+                  role="menuitem"
+                  className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] transition-colors hover:bg-[#f6eadb] hover:text-[#704316]"
+                >
+                  <Settings size={18} aria-hidden="true" />
+                  Settings
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  role="menuitem"
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-[#8a3d2e] transition-colors hover:bg-[#f8e8df] hover:text-[#8a3d2e]"
+                >
+                  <LogOut size={18} aria-hidden="true" />
+                  Logout
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Mobile Menu Button */}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="rounded-lg p-2 text-[#21170f] transition-colors duration-200 hover:bg-transparent hover:text-[#a66b24] xl:hidden"
-          aria-label="Toggle navigation"
-          aria-expanded={mobileMenuOpen}
-        >
-          {mobileMenuOpen ? <X size={25} /> : <Menu size={25} />}
-        </button>
+        {/* Mobile Account and Menu Buttons */}
+        <div ref={mobileProfileMenuRef} className="relative flex items-center gap-1 xl:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen((open) => !open);
+              setShopOpen(false);
+              setStylistOpen(false);
+            }}
+            className="grid h-10 w-10 place-items-center rounded-lg text-[#21170f] transition-colors hover:bg-transparent hover:text-[#a66b24]"
+            aria-label="My Account"
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+          >
+            <UserRound size={23} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="rounded-lg p-2 text-[#21170f] transition-colors duration-200 hover:bg-transparent hover:text-[#a66b24]"
+            aria-label="Toggle navigation"
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X size={25} /> : <Menu size={25} />}
+          </button>
+
+          {profileOpen && (
+            <div
+              role="menu"
+              aria-label="Account menu"
+              className="absolute right-0 top-full z-[100] mt-2 w-52 origin-top-right rounded-[14px] border border-[#ead9ca] bg-[#fffaf6] p-2 shadow-[0_14px_34px_rgba(83,48,16,.16)]"
+            >
+              {logoutError && (
+                <p role="alert" className="px-3 py-2 text-xs text-[#8a3d2e]">
+                  {logoutError}
+                </p>
+              )}
+              <Link
+                to="/profile"
+                role="menuitem"
+                onClick={() => setProfileOpen(false)}
+                className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] hover:bg-[#f6eadb] hover:text-[#704316]"
+              >
+                <UserRound size={18} aria-hidden="true" />
+                My Profile
+              </Link>
+              <Link
+                to="/settings"
+                role="menuitem"
+                onClick={() => setProfileOpen(false)}
+                className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] hover:bg-[#f6eadb] hover:text-[#704316]"
+              >
+                <Settings size={18} aria-hidden="true" />
+                Settings
+              </Link>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={handleLogout}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-[#8a3d2e] hover:bg-[#f8e8df] hover:text-[#8a3d2e]"
+              >
+                <LogOut size={18} aria-hidden="true" />
+                Logout
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Mobile Navigation */}
@@ -276,9 +427,11 @@ function Header({ activePage = "home" }) {
               ["Men", "/categories/men"],
               ["AI Stylist", "/ai-stylist"],
               ["Virtual Try-On", "/virtual-try-on"],
+              ["AI Size Recommendations", "/size-recommendations"],
               ["About", "/about"],
               ["Wishlist", "/wishlist"],
-              ["My Account", "/login"],
+              ["My Orders", "/orders"],
+              ["My Profile", "/profile"],
               ["Shopping Cart", "/cart"],
             ].map(([label, link]) => (
               <Link

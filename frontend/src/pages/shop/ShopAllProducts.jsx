@@ -21,33 +21,46 @@ import heroBackground from "../../assets/media/Hero Background.webp";
 import heroPicture from "../../assets/media/Hero Picture.webp";
 import ShopProductCard from "../../components/shop/ShopProductCard.jsx";
 import { useShopState } from "../../context/useShopState.js";
-import {
-  categoryFilters,
-  colorOptions,
-  extraCategoryFilters,
-  isProductAvailable,
-  shopProducts,
-  sizeOptions,
-} from "../../data/shopProducts.js";
+import { useAuth } from "../../context/useAuth.js";
+import { fetchAllCatalogProducts, mapCatalogProduct } from "../../data/catalogProducts.js";
+import { isProductAvailable } from "../../data/shopProducts.js";
 
-const MIN_PRICE = 1000;
+const MIN_PRICE = 0;
 const MAX_PRICE = 20000;
 const PRICE_STEP = 500;
 
-const categories = [
-  { label: "All", icon: Grid2X2 },
-  { label: "Men", icon: UserRound },
-  { label: "Women", icon: UserRound },
-  { label: "Tops", icon: Shirt },
-  { label: "Bottoms", icon: Layers3 },
-  { label: "Outerwear", icon: BriefcaseBusiness },
-  { label: "Ethnic", icon: Flower2 },
-  { label: "Casual", icon: Sparkles },
-  { label: "Formal", icon: BriefcaseBusiness },
-  { label: "Footwear", icon: Footprints },
-  { label: "Accessories", icon: ShoppingBag },
-  { label: "New Arrivals", icon: Sparkles },
-];
+const categoryIcons = {
+  All: Grid2X2,
+  Men: UserRound,
+  Women: UserRound,
+  Tops: Shirt,
+  Bottoms: Layers3,
+  Outerwear: BriefcaseBusiness,
+  Ethnic: Flower2,
+  Casual: Sparkles,
+  Formal: BriefcaseBusiness,
+  Footwear: Footprints,
+  Accessories: ShoppingBag,
+  "New Arrivals": Sparkles,
+};
+
+const colorSwatches = {
+  Beige: "#d6bb93",
+  Black: "#211c19",
+  Blue: "#3d6991",
+  Burgundy: "#762d41",
+  Brown: "#81512f",
+  Cream: "#f3e5ce",
+  Gold: "#c79a39",
+  Gray: "#8b8985",
+  Grey: "#8b8985",
+  Green: "#4e7656",
+  Navy: "#273c5b",
+  Olive: "#68734b",
+  Red: "#a6332b",
+  Tan: "#bf8a54",
+  White: "#fff",
+};
 
 function FilterSection({ title, children }) {
   return (
@@ -77,6 +90,9 @@ function CheckOption({ label, checked, onChange }) {
 function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
   const navigate = useNavigate();
   const [activeCategory, setActiveCategory] = useState(initialCategory);
+  const [products, setProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [selectedGenders, setSelectedGenders] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedSizes, setSelectedSizes] = useState([]);
@@ -88,11 +104,95 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
   const [searchValue, setSearchValue] = useState(initialSearch);
   const [sortOrder, setSortOrder] = useState("newest");
   const [minPrice, setMinPrice] = useState(MIN_PRICE);
-  const [maxPrice, setMaxPrice] = useState(MAX_PRICE);
+  const [maxPrice, setMaxPrice] = useState(null);
 
-  const { addToCart, toggleWishlist, wishlistIds } = useShopState();
+  const {
+    addCatalogItemToCart,
+    addToCart,
+    toggleWishlist,
+    wishlistIds,
+  } = useShopState();
+  const { user } = useAuth();
   const [notification, setNotification] = useState("");
   const notificationTimer = useRef(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadProducts = async () => {
+      try {
+        const catalogProducts = await fetchAllCatalogProducts(
+          "/products/",
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setProducts(catalogProducts.map(mapCatalogProduct));
+          setLoadError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setLoadError(error.message || "Products could not be loaded.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+
+    void loadProducts();
+    return () => controller.abort();
+  }, []);
+
+  const categories = useMemo(() => {
+    const departments = [
+      ...new Set(
+        products
+          .map((product) => product.department)
+          .filter((department) => department && department !== "All departments"),
+      ),
+    ];
+    const availableTags = new Set(products.flatMap((product) => product.tags));
+    const labels = [
+      "All",
+      ...(products.some((product) => product.gender.includes("Men")) ? ["Men"] : []),
+      ...(products.some((product) => product.gender.includes("Women")) ? ["Women"] : []),
+      ...departments,
+      ...(availableTags.has("casual") ? ["Casual"] : []),
+      ...(availableTags.has("formal") ? ["Formal"] : []),
+      ...(products.some((product) => product.isNewArrival) ? ["New Arrivals"] : []),
+    ];
+    return [...new Set(labels)].map((label) => ({
+      label,
+      icon: categoryIcons[label] || Grid2X2,
+    }));
+  }, [products]);
+
+  const categoryFilters = useMemo(
+    () => [...new Set(products.map((product) => product.category).filter(Boolean))].sort(),
+    [products],
+  );
+  const colorOptions = useMemo(
+    () =>
+      [...new Set(products.flatMap((product) => product.colors))]
+        .sort()
+        .map((name) => ({ name, color: colorSwatches[name] || "#a66b24" })),
+    [products],
+  );
+  const sizeOptions = useMemo(
+    () => [...new Set(products.flatMap((product) => product.sizes))].sort(),
+    [products],
+  );
+  const availableMaxPrice = useMemo(
+    () =>
+      Math.max(
+        MAX_PRICE,
+        Math.ceil(
+          Math.max(...products.map((product) => product.price), MAX_PRICE) /
+            PRICE_STEP,
+        ) * PRICE_STEP,
+      ),
+    [products],
+  );
+
+  const effectiveMaxPrice = maxPrice ?? availableMaxPrice;
 
   useEffect(
     () => () => window.clearTimeout(notificationTimer.current),
@@ -122,7 +222,7 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
     setSelectedSizes([]);
     setSelectedColors([]);
     setMinPrice(MIN_PRICE);
-    setMaxPrice(MAX_PRICE);
+    setMaxPrice(null);
     setSearchValue("");
     setSortOrder("newest");
     setActiveCategory("All");
@@ -143,7 +243,10 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
       if (activeCategory === "Casual" || activeCategory === "Formal") {
         return product.tags.includes(activeCategory.toLowerCase());
       }
-      return product.department === activeCategory;
+      return (
+        product.department === activeCategory ||
+        product.category === activeCategory
+      );
     };
 
     const matchesSearch = (product) => {
@@ -161,12 +264,12 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
       return searchableText.includes(query);
     };
 
-    const matchedProducts = shopProducts.filter(
+    const matchedProducts = products.filter(
       (product) =>
         matchesActiveCategory(product) &&
         matchesSearch(product) &&
         product.price >= minPrice &&
-        product.price <= maxPrice &&
+        product.price <= effectiveMaxPrice &&
         (!selectedGenders.length ||
           selectedGenders.some((gender) => product.gender.includes(gender))) &&
         (!selectedCategories.length ||
@@ -184,17 +287,21 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
         case "price-high":
           return second.price - first.price;
         case "rating":
-          return second.rating - first.rating;
+          return (second.rating ?? 0) - (first.rating ?? 0);
         case "popular":
-          return second.reviewCount - first.reviewCount;
+          return (second.reviewCount ?? 0) - (first.reviewCount ?? 0);
         default:
-          return Date.parse(second.createdAt) - Date.parse(first.createdAt);
+          return (
+            (Date.parse(second.createdAt) || 0) -
+            (Date.parse(first.createdAt) || 0)
+          );
       }
     });
   }, [
     activeCategory,
-    maxPrice,
+    effectiveMaxPrice,
     minPrice,
+    products,
     searchValue,
     selectedCategories,
     selectedColors,
@@ -204,12 +311,26 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
   ]);
 
   const handleAddToCart = (product) => {
-    if (!product || !isProductAvailable(product) || !addToCart(product)) {
+    if (!product || !isProductAvailable(product)) {
       announce("This product is currently unavailable.");
       return;
     }
 
-    announce(`${product.name} added to your cart.`);
+    const add = async () => {
+      if (user) {
+        await addCatalogItemToCart({
+          product_id: product.catalogId,
+          variant_id: null,
+          color: "",
+          size: "",
+          quantity: 1,
+        });
+      } else if (!addToCart(product)) {
+        throw new Error("This product could not be added to your cart.");
+      }
+      announce(`${product.name} added to your cart.`);
+    };
+    add().catch((error) => announce(error.message));
   };
 
   const handleToggleWishlist = (product) => {
@@ -344,10 +465,9 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
 
             <FilterSection title="Category">
               <div className="grid grid-cols-2 gap-x-2 lg:grid-cols-1">
-                {[
-                  ...categoryFilters,
-                  ...(showMoreCategories ? extraCategoryFilters : []),
-                ].map((label) => (
+                {categoryFilters
+                  .slice(0, showMoreCategories ? categoryFilters.length : 5)
+                  .map((label) => (
                     <CheckOption
                       key={label}
                       label={label}
@@ -358,18 +478,20 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                     />
                   ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowMoreCategories((show) => !show)}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#714517] hover:bg-transparent hover:text-[#a66b24]"
-              >
-                <Plus
-                  aria-hidden="true"
-                  size={13}
-                  className={showMoreCategories ? "rotate-45 transition-transform" : ""}
-                />
-                {showMoreCategories ? "Less" : "More"}
-              </button>
+              {categoryFilters.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowMoreCategories((show) => !show)}
+                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#714517] hover:bg-transparent hover:text-[#a66b24]"
+                >
+                  <Plus
+                    aria-hidden="true"
+                    size={13}
+                    className={showMoreCategories ? "rotate-45 transition-transform" : ""}
+                  />
+                  {showMoreCategories ? "Less" : "More"}
+                </button>
+              )}
             </FilterSection>
 
             <FilterSection title="Size">
@@ -397,7 +519,7 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
 
             <FilterSection title="Color">
               <div className="flex flex-wrap items-center gap-2">
-                {colorOptions.slice(0, 7).map(({ name, className }) => {
+                {colorOptions.slice(0, 7).map(({ name, color }) => {
                   const isSelected = selectedColors.includes(name);
                   return (
                     <button
@@ -409,7 +531,12 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                       onClick={() =>
                         toggleSelection(setSelectedColors, name)
                       }
-                      className={`grid h-5 w-5 place-items-center rounded-full ${className} ${
+                      style={{ backgroundColor: color }}
+                      className={`grid h-5 w-5 place-items-center rounded-full ${
+                        ["White", "Cream", "Beige"].includes(name)
+                          ? "border border-[#d8caba]"
+                          : ""
+                      } ${
                         isSelected
                           ? "ring-2 ring-[#a66b24] ring-offset-2"
                           : "hover:ring-2 hover:ring-[#d9ae70] hover:ring-offset-1"
@@ -419,7 +546,11 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                         <Check
                           aria-hidden="true"
                           size={12}
-                          className={name === "White" || name === "Beige" ? "text-[#593719]" : "text-white"}
+                          className={
+                            ["White", "Cream", "Beige"].includes(name)
+                              ? "text-[#593719]"
+                              : "text-white"
+                          }
                         />
                       )}
                     </button>
@@ -446,7 +577,7 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                   className="mt-2 flex flex-wrap gap-2"
                   aria-label="Additional available colors"
                 >
-                  {colorOptions.slice(7).map(({ name, className }) => {
+                  {colorOptions.slice(7).map(({ name, color }) => {
                     const isSelected = selectedColors.includes(name);
                     return (
                       <button
@@ -458,7 +589,12 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                         onClick={() =>
                           toggleSelection(setSelectedColors, name)
                         }
-                        className={`grid h-5 w-5 place-items-center rounded-full ${className} ${
+                        style={{ backgroundColor: color }}
+                        className={`grid h-5 w-5 place-items-center rounded-full ${
+                          ["White", "Cream", "Beige"].includes(name)
+                            ? "border border-[#d8caba]"
+                            : ""
+                        } ${
                           isSelected
                             ? "ring-2 ring-[#a66b24] ring-offset-2"
                             : "hover:ring-2 hover:ring-[#d9ae70] hover:ring-offset-1"
@@ -469,7 +605,7 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                             aria-hidden="true"
                             size={12}
                             className={
-                              ["Cream", "Grey", "White", "Beige"].includes(name)
+                              ["Cream", "Gray", "Grey", "White", "Beige"].includes(name)
                                 ? "text-[#593719]"
                                 : "text-white"
                             }
@@ -485,7 +621,7 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
             <FilterSection title="Price Range">
               <p className="flex items-center justify-between text-[10px] font-medium text-[#594738]">
                 <span>PKR {minPrice.toLocaleString("en-PK")}</span>
-                <span>PKR {maxPrice.toLocaleString("en-PK")}</span>
+                <span>PKR {effectiveMaxPrice.toLocaleString("en-PK")}</span>
               </p>
               <div
                 className="relative mx-2 mt-3 h-6"
@@ -495,30 +631,30 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                 <div
                   className="absolute top-2.5 h-1 rounded-full bg-[#bd8436]"
                   style={{
-                    left: `${((minPrice - MIN_PRICE) / (MAX_PRICE - MIN_PRICE)) * 100}%`,
-                    right: `${100 - ((maxPrice - MIN_PRICE) / (MAX_PRICE - MIN_PRICE)) * 100}%`,
+                    left: `${((minPrice - MIN_PRICE) / (availableMaxPrice - MIN_PRICE)) * 100}%`,
+                    right: `${100 - ((effectiveMaxPrice - MIN_PRICE) / (availableMaxPrice - MIN_PRICE)) * 100}%`,
                   }}
                 />
                 <input
                   type="range"
                   min={MIN_PRICE}
-                  max={Math.max(MIN_PRICE, maxPrice - PRICE_STEP)}
+                  max={Math.max(MIN_PRICE, effectiveMaxPrice - PRICE_STEP)}
                   step={PRICE_STEP}
                   value={minPrice}
                   aria-label="Minimum price"
                   onChange={(event) =>
                     setMinPrice(
-                      Math.min(Number(event.target.value), maxPrice - PRICE_STEP),
+                      Math.min(Number(event.target.value), effectiveMaxPrice - PRICE_STEP),
                     )
                   }
                   className="pointer-events-none absolute inset-0 h-6 w-full cursor-pointer appearance-none bg-transparent [&::-moz-range-track]:h-1 [&::-moz-range-track]:bg-transparent [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-3.5 [&::-moz-range-thumb]:w-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-[#a66b24] [&::-moz-range-thumb]:bg-white [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:mt-[-5px] [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-[#a66b24] [&::-webkit-slider-thumb]:bg-white"
                 />
                 <input
                   type="range"
-                  min={Math.min(MAX_PRICE, minPrice + PRICE_STEP)}
-                  max={MAX_PRICE}
+                  min={Math.min(availableMaxPrice, minPrice + PRICE_STEP)}
+                  max={availableMaxPrice}
                   step={PRICE_STEP}
-                  value={maxPrice}
+                  value={effectiveMaxPrice}
                   aria-label="Maximum price"
                   onChange={(event) =>
                     setMaxPrice(
@@ -620,7 +756,15 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
                   : "grid-cols-1"
               }`}
             >
-              {filteredProducts.map((product) => (
+              {isLoading ? (
+                <p role="status" className="col-span-full py-12 text-center text-sm text-[#604a36]">
+                  Loading products...
+                </p>
+              ) : loadError ? (
+                <p role="alert" className="col-span-full rounded-xl border border-[#dfb1a5] bg-[#fff0ec] px-4 py-3 text-sm text-[#9a3f35]">
+                  Products could not be loaded: {loadError}
+                </p>
+              ) : filteredProducts.map((product) => (
                 <ShopProductCard
                   key={product.id}
                   product={product}
@@ -632,7 +776,7 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
               ))}
             </div>
 
-            {filteredProducts.length === 0 && (
+            {!isLoading && !loadError && filteredProducts.length === 0 && (
               <div className="mt-5 rounded-2xl border border-[#eee1d3] bg-[#fffdfa] px-5 py-10 text-center">
                 <h2 className="font-serif text-lg font-bold text-[#3d2818]">
                   No products found

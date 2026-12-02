@@ -3,7 +3,7 @@ import { ArrowRight, Camera, ShieldCheck, Shirt, Zap } from "lucide-react";
 import {
   modelPreviews,
   virtualTryOnHeroBackground,
-} from "./virtualTryOnData.js";
+} from "../../data/virtual-try-on/virtualTryOnData.js";
 
 const benefits = [
   { icon: Zap, label: "Instant", secondLine: "Preview" },

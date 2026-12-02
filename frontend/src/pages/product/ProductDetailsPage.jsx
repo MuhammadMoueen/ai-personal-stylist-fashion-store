@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -16,13 +16,16 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { apiRequest } from "../../lib/apiClient.js";
+import {
+  fetchAllCatalogProducts,
+  mapCatalogProduct,
+} from "../../data/catalogProducts.js";
 import { useShopState } from "../../context/useShopState.js";
 import {
-  getProductBySlug,
   getProductImage,
   getProductImages,
   getProductSlug,
-  getRelatedProducts,
   isProductAvailable,
 } from "../../data/shopProducts.js";
 
@@ -78,6 +81,14 @@ function ProductGallery({ product }) {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [zoomed]);
+
+  if (!images.length) {
+    return (
+      <div className="grid min-h-[360px] place-items-center rounded-[20px] border border-[#ead9ca] bg-[#f4dfca] px-5 text-center text-sm text-[#604a36]">
+        Product images are not available.
+      </div>
+    );
+  }
 
   return (
     <>
@@ -225,6 +236,14 @@ function AssistantSidebar() {
 }
 
 function ProductRating({ product, compact = false }) {
+  if (product.rating === null) {
+    return (
+      <span className="text-[12px] text-[#604a36]">
+        Customer ratings are not available yet.
+      </span>
+    );
+  }
+
   return (
     <div className={`flex items-center gap-2 ${compact ? "" : "mt-2"}`}>
       <span className="inline-flex items-center gap-0.5 text-[#c88915]">
@@ -249,10 +268,14 @@ function ProductRating({ product, compact = false }) {
 }
 
 function ProductTabs({ product, activeTab, onChange }) {
+  const hasReviews = product.reviewCount !== null;
   const tabs = [
     { id: "description", label: "Description" },
     { id: "specifications", label: "Specifications" },
-    { id: "reviews", label: `Reviews (${product.reviewCount})` },
+    {
+      id: "reviews",
+      label: hasReviews ? `Reviews (${product.reviewCount})` : "Reviews",
+    },
   ];
   const specifications = [
     ...Object.entries(product.specifications),
@@ -333,20 +356,28 @@ function ProductTabs({ product, activeTab, onChange }) {
               <h3 className="text-[12px] font-bold text-[#302319]">
                 Customer rating summary
               </h3>
-              <div className="mt-2 flex items-center gap-2">
-                <span className="text-3xl font-bold text-[#302319]">
-                  {product.rating.toFixed(1)}
-                </span>
-                <div>
-                  <ProductRating product={product} compact />
-                  <p className="mt-1 text-[11px] text-[#604a36]">
-                    From {product.reviewCount} catalog reviews
+              {hasReviews ? (
+                <>
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="text-3xl font-bold text-[#302319]">
+                      {product.rating.toFixed(1)}
+                    </span>
+                    <div>
+                      <ProductRating product={product} compact />
+                      <p className="mt-1 text-[11px] text-[#604a36]">
+                        From {product.reviewCount} catalog reviews
+                      </p>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-[11px] leading-relaxed text-[#604a36]">
+                    Individual review text is not included in this preview.
                   </p>
-                </div>
-              </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-[#604a36]">
-                Individual review text is not included in this preview.
-              </p>
+                </>
+              ) : (
+                <p className="mt-2 text-[12px] leading-relaxed text-[#604a36]">
+                  This product does not have customer ratings yet.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -371,6 +402,7 @@ function ProductTabs({ product, activeTab, onChange }) {
         )}
 
         {activeTab === "reviews" && (
+          hasReviews ? (
           <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
             <div className="rounded-xl bg-[#fbf0e2] p-4 text-center">
               <p className="text-4xl font-bold text-[#302319]">
@@ -394,6 +426,11 @@ function ProductTabs({ product, activeTab, onChange }) {
               </p>
             </div>
           </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-[#d8c2a8] p-4" role="status">
+              Customer reviews are not available for this product yet.
+            </div>
+          )
         )}
       </div>
     </section>
@@ -401,7 +438,44 @@ function ProductTabs({ product, activeTab, onChange }) {
 }
 
 function RelatedProducts({ product, wishlistIds, onToggleWishlist }) {
-  const relatedProducts = getRelatedProducts(product);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAllCatalogProducts("/products/", controller.signal)
+      .then((products) => {
+        if (!controller.signal.aborted) {
+          setCatalogProducts(products.map(mapCatalogProduct));
+          setLoadError("");
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setLoadError(error.message || "Related products could not be loaded.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  const relatedProducts = useMemo(() => {
+    const productsById = new Map();
+    catalogProducts.forEach((item) => {
+      productsById.set(item.id, item);
+      productsById.set(item.slug, item);
+    });
+    const related = (product.relatedProducts || [])
+      .map((id) => productsById.get(id))
+      .filter((item) => item && item.id !== product.id);
+    const candidates = [
+      ...related,
+      ...catalogProducts.filter((item) => item.id !== product.id),
+    ];
+    return [...new Map(candidates.map((item) => [item.id, item])).values()].slice(
+      0,
+      4,
+    );
+  }, [catalogProducts, product]);
 
   return (
     <section
@@ -414,6 +488,11 @@ function RelatedProducts({ product, wishlistIds, onToggleWishlist }) {
       >
         You May Also Like
       </h2>
+      {loadError && (
+        <p role="alert" className="mt-3 text-xs text-[#9a3f35]">
+          {loadError}
+        </p>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4">
         {relatedProducts.map((item) => {
           const isWishlisted = wishlistIds.has(item.id);
@@ -493,7 +572,13 @@ function ProductNotFound() {
 }
 
 function ProductDetailsContent({ product }) {
-  const { addToCart, toggleWishlist, wishlistIds } = useShopState();
+  const {
+    addCatalogItemToCart,
+    addToCart,
+    isCatalogCart,
+    toggleWishlist,
+    wishlistIds,
+  } = useShopState();
   const [selectedColor, setSelectedColor] = useState(
     product?.colors[0] ?? "",
   );
@@ -501,14 +586,25 @@ function ProductDetailsContent({ product }) {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState("description");
   const [status, setStatus] = useState("");
+  const [isAdding, setIsAdding] = useState(false);
 
   const isWishlisted = wishlistIds.has(product.id);
   const needsColor = product.colors.length > 0 && !selectedColor;
   const needsSize = product.sizes.length > 0 && !selectedSize;
   const discount = product.discount;
   const isAvailable = isProductAvailable(product);
+  const selectedVariant = (product.variants || []).find(
+    (variant) =>
+      variant.is_active &&
+      (!variant.color ||
+        variant.color.toLowerCase() === selectedColor.toLowerCase()) &&
+      (!variant.size ||
+        variant.size.toLowerCase() === selectedSize.toLowerCase()),
+  );
+  const displayedPrice =
+    product.price + Number(selectedVariant?.additional_price ?? 0);
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     if (needsColor) {
       setStatus("Choose a color before adding this item to your cart.");
       return;
@@ -518,16 +614,41 @@ function ProductDetailsContent({ product }) {
       return;
     }
 
-    const added = addToCart(product, {
-      quantity,
-      color: selectedColor || null,
-      size: selectedSize || null,
-    });
-    setStatus(
-      added
-        ? `${quantity} ${product.name} added to your cart.`
-        : "This product could not be added to your cart.",
-    );
+    setIsAdding(true);
+    try {
+      if (product.type === "catalog" && isCatalogCart) {
+        const variants = (product.variants || []).filter(
+          (variant) => variant.is_active,
+        );
+        if (variants.length && !selectedVariant) {
+          setStatus("The selected color and size combination is unavailable.");
+          return;
+        }
+        await addCatalogItemToCart({
+          product_id: product.catalogId,
+          variant_id: selectedVariant?.id ?? null,
+          color: selectedColor,
+          size: selectedSize,
+          quantity,
+        });
+        setStatus(`${quantity} ${product.name} added to your cart.`);
+      } else {
+        const added = addToCart(product, {
+          quantity,
+          color: selectedColor || null,
+          size: selectedSize || null,
+        });
+        setStatus(
+          added
+            ? `${quantity} ${product.name} added to your cart.`
+            : "This product could not be added to your cart.",
+        );
+      }
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   const handleToggleWishlist = (item) => {
@@ -580,7 +701,7 @@ function ProductDetailsContent({ product }) {
 
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="text-[26px] font-extrabold leading-tight text-[#8c5a16] sm:text-[29px]">
-                PKR {product.price.toLocaleString("en-PK")}
+                PKR {displayedPrice.toLocaleString("en-PK")}
               </span>
               {discount > 0 && (
                 <>
@@ -708,11 +829,15 @@ function ProductDetailsContent({ product }) {
               <button
                 type="button"
                 onClick={handleAddToCart}
-                disabled={!isAvailable || needsColor || needsSize}
+                disabled={!isAvailable || needsColor || needsSize || isAdding}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#b87506] to-[#8f5700] px-4 text-[13px] font-bold text-white shadow-sm transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a66b24] disabled:cursor-not-allowed disabled:from-[#a99c8c] disabled:to-[#8e8171]"
               >
                 <ShoppingBag size={18} aria-hidden="true" />
-                {isAvailable ? "Add to Cart" : "Out of Stock"}
+                {isAdding
+                  ? "Adding..."
+                  : isAvailable
+                    ? "Add to Cart"
+                    : "Out of Stock"}
               </button>
               <button
                 type="button"
@@ -771,17 +896,25 @@ function ProductDetailsContent({ product }) {
           </div>
         </div>
 
-        <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div
+          className={`mt-6 grid items-start gap-5 ${
+            product.type === "catalog"
+              ? ""
+              : "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+          }`}
+        >
           <ProductTabs
             product={product}
             activeTab={activeTab}
             onChange={setActiveTab}
           />
-          <RelatedProducts
-            product={product}
-            wishlistIds={wishlistIds}
-            onToggleWishlist={handleToggleWishlist}
-          />
+          {product.type !== "catalog" && (
+            <RelatedProducts
+              product={product}
+              wishlistIds={wishlistIds}
+              onToggleWishlist={handleToggleWishlist}
+            />
+          )}
         </div>
         <Link
           to="/products"
@@ -795,11 +928,75 @@ function ProductDetailsContent({ product }) {
   );
 }
 
+function ProductLoadError({ error }) {
+  return (
+    <main className="flex flex-1 items-center justify-center bg-[#fffaf6] px-5 py-16 text-center text-[#302319]">
+      <div>
+        <p className="font-display text-2xl font-bold text-[#704316]">
+          Product could not be loaded
+        </p>
+        <p role="alert" className="mt-2 text-sm text-[#604a36]">
+          {error}
+        </p>
+        <Link
+          to="/products"
+          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-full bg-[#704316] px-5 text-sm font-semibold text-white transition hover:bg-[#8a5827]"
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          Browse products
+        </Link>
+      </div>
+    </main>
+  );
+}
+
 function ProductDetailsPage() {
   const { slug } = useParams();
-  const product = getProductBySlug(slug);
+  const [catalogProduct, setCatalogProduct] = useState({
+    slug: "",
+    product: null,
+    error: "",
+  });
 
-  if (!product) return <ProductNotFound />;
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest(`/products/${encodeURIComponent(slug)}/`, {
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (!controller.signal.aborted) {
+          setCatalogProduct({
+            slug,
+            product: mapCatalogProduct(response),
+            error: "",
+          });
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setCatalogProduct({ slug, product: null, error: error.message });
+        }
+      });
+    return () => controller.abort();
+  }, [slug]);
+
+  const hasCatalogResult = catalogProduct.slug === slug;
+  const product = hasCatalogResult ? catalogProduct.product : null;
+
+  if (!product && !hasCatalogResult) {
+    return (
+      <main className="flex flex-1 items-center justify-center bg-[#fffaf6] px-5 py-16 text-sm text-[#604a36]">
+        Loading product...
+      </main>
+    );
+  }
+  if (!product) {
+    return catalogProduct.error ? (
+      <ProductLoadError error={catalogProduct.error} />
+    ) : (
+      <ProductNotFound />
+    );
+  }
   return <ProductDetailsContent key={product.id} product={product} />;
 }
 

@@ -9,7 +9,7 @@ import VirtualTryOnHero from "../../components/virtual-try-on/VirtualTryOnHero.j
 import {
   outfitCategories,
   virtualTryOnOutfits,
-} from "../../components/virtual-try-on/virtualTryOnData.js";
+} from "../../data/virtual-try-on/virtualTryOnData.js";
 
 function VirtualTryOnPage() {
   const [activeCategory, setActiveCategory] = useState(outfitCategories[0]);
