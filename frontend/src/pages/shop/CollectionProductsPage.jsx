@@ -1,33 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import ShopProductCard from "../../components/shop/ShopProductCard.jsx";
+import { useAuth } from "../../context/useAuth.js";
+import { useShopState } from "../../context/useShopState.js";
+import {
+  fetchAllCatalogProducts,
+  mapCatalogProduct,
+} from "../../data/catalogProducts.js";
+import { isProductAvailable } from "../../data/shopProducts.js";
 import { apiRequest, resolveMediaUrl } from "../../lib/apiClient.js";
-
-async function fetchAllProducts(slug, signal) {
-  const products = [];
-  const visited = new Set();
-  let next = `/products/?collection=${encodeURIComponent(slug)}`;
-
-  while (next && !visited.has(next)) {
-    visited.add(next);
-    const page = await apiRequest(next, { signal });
-    if (Array.isArray(page)) {
-      products.push(...page);
-      break;
-    }
-    products.push(...(page.results || []));
-    next = page.next;
-  }
-
-  return products;
-}
-
-function formatPrice(value) {
-  const price = Number(value);
-  return Number.isFinite(price)
-    ? `PKR ${price.toLocaleString("en-PK")}`
-    : "";
-}
 
 function CollectionProductsPage() {
   const { slug } = useParams();
@@ -35,6 +17,16 @@ function CollectionProductsPage() {
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notification, setNotification] = useState("");
+  const notificationTimer = useRef(null);
+  const { addCatalogItemToCart, addToCart, toggleWishlist, wishlistIds } =
+    useShopState();
+  const { user } = useAuth();
+
+  useEffect(
+    () => () => window.clearTimeout(notificationTimer.current),
+    [],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,11 +39,14 @@ function CollectionProductsPage() {
           apiRequest(`/collections/${encodeURIComponent(slug)}/`, {
             signal: controller.signal,
           }),
-          fetchAllProducts(slug, controller.signal),
+          fetchAllCatalogProducts(
+            `/products/?collection=${encodeURIComponent(slug)}`,
+            controller.signal,
+          ),
         ]);
         if (controller.signal.aborted) return;
         setCollection(collectionResponse);
-        setProducts(productResults);
+        setProducts(productResults.map(mapCatalogProduct));
       } catch (loadError) {
         if (!controller.signal.aborted) {
           setError(loadError.message || "This collection could not be loaded.");
@@ -64,6 +59,48 @@ function CollectionProductsPage() {
     void loadCollection();
     return () => controller.abort();
   }, [slug]);
+
+  const announce = (message) => {
+    setNotification(message);
+    window.clearTimeout(notificationTimer.current);
+    notificationTimer.current = window.setTimeout(
+      () => setNotification(""),
+      3000,
+    );
+  };
+
+  const handleAddToCart = (product) => {
+    if (!isProductAvailable(product)) {
+      announce("This product is currently unavailable.");
+      return;
+    }
+
+    const add = async () => {
+      if (user) {
+        await addCatalogItemToCart({
+          product_id: product.catalogId,
+          variant_id: null,
+          color: "",
+          size: "",
+          quantity: 1,
+        });
+      } else if (!addToCart(product)) {
+        throw new Error("This product could not be added to your cart.");
+      }
+      announce(`${product.name} added to your cart.`);
+    };
+    add().catch((addError) => announce(addError.message));
+  };
+
+  const handleToggleWishlist = (product) => {
+    if (toggleWishlist(product.id)) {
+      announce(
+        wishlistIds.has(product.id)
+          ? `${product.name} removed from your wishlist.`
+          : `${product.name} added to your wishlist.`,
+      );
+    }
+  };
 
   if (isLoading) {
     return (
@@ -83,11 +120,11 @@ function CollectionProductsPage() {
           {error || "This collection is unavailable."}
         </p>
         <Link
-          to="/#trending-collections"
+          to="/collections"
           className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-full bg-[#704316] px-5 text-sm font-bold text-white"
         >
           <ArrowLeft size={16} aria-hidden="true" />
-          Back to collections
+          All collections
         </Link>
       </main>
     );
@@ -112,7 +149,7 @@ function CollectionProductsPage() {
         />
         <div className="mx-auto w-full max-w-[1360px]">
           <Link
-            to="/#trending-collections"
+            to="/collections"
             className="inline-flex items-center gap-2 text-xs font-bold text-[#704316]"
           >
             <ArrowLeft size={15} aria-hidden="true" />
@@ -145,50 +182,28 @@ function CollectionProductsPage() {
           </p>
         ) : (
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-            {products.map((product) => {
-              const image = resolveMediaUrl(product.images?.[0]?.image);
-              return (
-                <article
-                  key={product.id}
-                  className="overflow-hidden rounded-[16px] border border-[#ead9ca] bg-white shadow-[0_3px_10px_rgb(83_48_16/6%)]"
-                >
-                  <Link
-                    to={`/product/${product.slug}`}
-                    aria-label={`View ${product.name}`}
-                    className="block aspect-[4/3] bg-[#f7e8d9]"
-                  >
-                    {image ? (
-                      <img
-                        src={image}
-                        alt={product.name}
-                        loading="lazy"
-                        className="h-full w-full object-contain"
-                      />
-                    ) : (
-                      <span className="grid h-full w-full place-items-center text-xs text-[#8b765f]">
-                        No image
-                      </span>
-                    )}
-                  </Link>
-                  <div className="p-3 sm:p-4">
-                    <h3 className="truncate text-sm font-bold text-[#342113]">
-                      <Link
-                        to={`/product/${product.slug}`}
-                        className="hover:text-[#a66b24]"
-                      >
-                        {product.name}
-                      </Link>
-                    </h3>
-                    <p className="mt-2 text-sm font-extrabold text-[#704316]">
-                      {formatPrice(product.effective_price)}
-                    </p>
-                  </div>
-                </article>
-              );
-            })}
+            {products.map((product) => (
+              <ShopProductCard
+                key={product.id}
+                product={product}
+                viewMode="grid"
+                isWishlisted={wishlistIds.has(product.id)}
+                onToggleWishlist={() => handleToggleWishlist(product)}
+                onAddToCart={() => handleAddToCart(product)}
+              />
+            ))}
           </div>
         )}
       </section>
+
+      {notification && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-[60] max-w-[calc(100vw-2.5rem)] rounded-xl border border-[#e7d8c8] bg-[#fffdfa] px-4 py-3 text-sm font-medium text-[#593719] shadow-lg"
+        >
+          {notification}
+        </div>
+      )}
     </main>
   );
 }

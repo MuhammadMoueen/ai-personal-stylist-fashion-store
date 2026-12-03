@@ -26,6 +26,7 @@ import Signup from "./pages/auth/Signup.jsx";
 import GoogleAuthCallbackPage from "./pages/auth/GoogleAuthCallbackPage.jsx";
 import ShopAllProducts from "./pages/shop/ShopAllProducts.jsx";
 import TrendingProductsPage from "./pages/shop/TrendingProductsPage.jsx";
+import CollectionsPage from "./pages/shop/CollectionsPage.jsx";
 import CollectionProductsPage from "./pages/shop/CollectionProductsPage.jsx";
 import AboutPage from "./pages/about/AboutPage.jsx";
 import ProductDetailsPage from "./pages/product/ProductDetailsPage.jsx";
@@ -258,6 +259,7 @@ function App() {
               path="/trending-products"
               element={<TrendingProductsPage />}
             />
+            <Route path="/collections" element={<CollectionsPage />} />
             <Route
               path="/collections/:slug"
               element={<CollectionProductsPage />}
