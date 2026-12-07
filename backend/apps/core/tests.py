@@ -69,7 +69,10 @@ class FoundationEndpointTests(TestCase):
 
 
 class ProductionCorsTests(SimpleTestCase):
-    production_origin = "https://www.aifashion.live"
+    production_origins = (
+        "https://aifashion.live",
+        "https://www.aifashion.live",
+    )
     preflight_paths = (
         "/api/v1/auth/status/",
         "/api/v1/products/",
@@ -77,40 +80,50 @@ class ProductionCorsTests(SimpleTestCase):
     )
 
     @override_settings(
-        CORS_ALLOWED_ORIGINS=["https://www.aifashion.live"],
+        CORS_ALLOWED_ORIGINS=[
+            "https://aifashion.live",
+            "https://www.aifashion.live",
+        ],
         CORS_ALLOW_CREDENTIALS=True,
-        CSRF_TRUSTED_ORIGINS=["https://www.aifashion.live"],
+        CSRF_TRUSTED_ORIGINS=[
+            "https://aifashion.live",
+            "https://www.aifashion.live",
+        ],
     )
     def test_production_frontend_origin_can_preflight_api_routes(self):
-        for path in self.preflight_paths:
-            with self.subTest(path=path):
-                response = self.client.options(
-                    path,
-                    HTTP_ORIGIN=self.production_origin,
-                    HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
-                    HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type,x-csrftoken",
-                )
+        for origin in self.production_origins:
+            for path in self.preflight_paths:
+                with self.subTest(origin=origin, path=path):
+                    response = self.client.options(
+                        path,
+                        HTTP_ORIGIN=origin,
+                        HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+                        HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type,x-csrftoken",
+                    )
 
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(
-                    response["Access-Control-Allow-Origin"],
-                    self.production_origin,
-                )
-                self.assertEqual(
-                    response["Access-Control-Allow-Credentials"],
-                    "true",
-                )
-                self.assertIn("GET", response["Access-Control-Allow-Methods"])
-                allowed_headers = {
-                    header.strip().lower()
-                    for header in response["Access-Control-Allow-Headers"].split(",")
-                }
-                self.assertTrue(
-                    {"content-type", "x-csrftoken"}.issubset(allowed_headers)
-                )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        response["Access-Control-Allow-Origin"],
+                        origin,
+                    )
+                    self.assertEqual(
+                        response["Access-Control-Allow-Credentials"],
+                        "true",
+                    )
+                    self.assertIn("GET", response["Access-Control-Allow-Methods"])
+                    allowed_headers = {
+                        header.strip().lower()
+                        for header in response["Access-Control-Allow-Headers"].split(",")
+                    }
+                    self.assertTrue(
+                        {"content-type", "x-csrftoken"}.issubset(allowed_headers)
+                    )
 
     @override_settings(
-        CORS_ALLOWED_ORIGINS=["https://www.aifashion.live"],
+        CORS_ALLOWED_ORIGINS=[
+            "https://aifashion.live",
+            "https://www.aifashion.live",
+        ],
         CORS_ALLOW_CREDENTIALS=True,
     )
     def test_preflight_does_not_allow_an_unlisted_origin(self):

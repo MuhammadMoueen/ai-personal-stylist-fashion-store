@@ -87,9 +87,9 @@ Create two Vercel projects from this repository:
   comma-separated values only when needed):
 
   ```text
-  CORS_ALLOWED_ORIGINS=https://www.aifashion.live
-  CSRF_TRUSTED_ORIGINS=https://www.aifashion.live
-  FRONTEND_URL=https://www.aifashion.live
+  CORS_ALLOWED_ORIGINS=https://aifashion.live,https://www.aifashion.live
+  CSRF_TRUSTED_ORIGINS=https://aifashion.live,https://www.aifashion.live
+  FRONTEND_URL=https://aifashion.live
   ```
 
   Add these variables to Preview or Development only if those deployments
@@ -246,23 +246,24 @@ In Google Cloud Console:
 3. Add these **Authorized JavaScript origins**:
    - Local: `http://127.0.0.1:5173` (also add `http://localhost:5173` if using
      that frontend origin).
-   - Production: the exact HTTPS frontend origin, such as
-     `https://<your-frontend-host>`.
+   - Production: `https://aifashion.live` and
+     `https://www.aifashion.live`.
 4. Add these **Authorized redirect URIs** (each must exactly equal
    `GOOGLE_REDIRECT_URI` in that environment):
    - Local: `http://127.0.0.1:8000/api/v1/auth/google/callback/`
-   - Production: `https://<your-api-host>/api/v1/auth/google/callback/`
+   - Production:
+     `https://ai-personal-stylist-fashion-store.vercel.app/api/v1/auth/google/callback/`
 5. Put the issued Client ID and Client Secret in the backend environment only.
    Set `FRONTEND_URL` to the corresponding frontend origin. Never put the
    client secret in Vite variables, source control, or browser code.
-6. Test a new Google login, linking to an existing account with the same
+6. For the production backend, set `GOOGLE_REDIRECT_URI` to the exact
+   production callback above and `FRONTEND_URL=https://aifashion.live`. Test a
+   new Google login, linking to an existing account with the same
    verified email, a cancelled login, and a mismatched/expired state. Verify
    the post-login path and session remain valid when the SPA calls the backend.
 
-The production redirect URI cannot be made exact until the Vercel backend
-hostname or API custom domain has been selected. Provider-side and end-to-end
-OAuth verification require configured Google credentials and a registered
-production callback.
+Provider-side and end-to-end OAuth verification still require the production
+Vercel variables and Google Cloud origins/redirect URI to match exactly.
 
 ## Admin and Django management
 
