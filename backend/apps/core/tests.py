@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 import hashlib
+import json
 import os
 from io import StringIO
 import tempfile
@@ -19,6 +20,20 @@ from .models import CMSBanner, CMSPage, StoreSetting
 
 
 class FoundationEndpointTests(TestCase):
+    def test_root_health_endpoint(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        self.assertEqual(response.json()["service"], "AI Fashion API")
+
+    def test_standalone_health_endpoint(self):
+        response = self.client.get("/health/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        self.assertEqual(response.json()["service"], "AI Fashion API")
+
     def test_health_endpoint(self):
         response = self.client.get(reverse("health"))
 
@@ -36,6 +51,173 @@ class FoundationEndpointTests(TestCase):
         response = self.client.get(reverse("swagger-ui"))
 
         self.assertEqual(response.status_code, 200)
+
+    def test_api_schema_endpoint(self):
+        response = self.client.get(
+            reverse("schema"),
+            HTTP_ACCEPT="application/vnd.oai.openapi+json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("openapi", json.loads(response.content))
+
+    @override_settings(ALLOWED_HOSTS=["testserver"], DEBUG=False)
+    def test_unlisted_host_is_rejected(self):
+        response = self.client.get("/", HTTP_HOST="unlisted.example")
+
+        self.assertEqual(response.status_code, 400)
+
+
+class NeonFixtureImportTests(TestCase):
+    def test_fixture_import_maps_collections_and_is_idempotent(self):
+        from apps.catalog.models import Category, Collection, Product
+        from apps.core.management.commands.neon_data import (
+            Command,
+            fixture_manifest_from_items,
+        )
+
+        Product.objects.all().delete()
+        Category.objects.all().delete()
+
+        collection_names = (
+            ("Winter Collection", "winter-collection"),
+            ("Summer Collection", "summer-collection"),
+            ("Ethnic Collection", "ethnic-collection"),
+            ("Casual Collection", "casual-collection"),
+            ("Trending Collection", "trending-collection"),
+        )
+        fixture_items = [
+            {
+                "model": "catalog.collection",
+                "pk": source_pk,
+                "fields": {
+                    "name": name,
+                    "slug": slug,
+                    "description": f"{name} description",
+                    "banner": "",
+                    "is_active": True,
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                },
+            }
+            for source_pk, (name, slug) in zip(
+                (101, 102, 103, 104, 105),
+                collection_names,
+            )
+        ]
+        fixture_items.extend(
+            [
+                {
+                    "model": "catalog.category",
+                    "pk": 301,
+                    "fields": {
+                        "name": "Fixture Category",
+                        "slug": "fixture-category",
+                        "description": "",
+                        "image": "",
+                        "is_active": True,
+                        "created_at": "2024-01-01T00:00:00Z",
+                        "updated_at": "2024-01-01T00:00:00Z",
+                    },
+                },
+                {
+                    "model": "catalog.product",
+                    "pk": 201,
+                    "fields": {
+                        "name": "Fixture Product",
+                        "slug": "fixture-product",
+                        "legacy_id": "fixture-product",
+                        "description": "Fixture product description",
+                        "sku": "FIXTURE-PRODUCT-001",
+                        "regular_price": "100.00",
+                        "sale_price": None,
+                        "category": 301,
+                        "colors": ["Black"],
+                        "sizes": ["M"],
+                        "stock_quantity": 2,
+                        "stock_is_tracked": True,
+                        "is_featured": False,
+                        "featured_position": 100,
+                        "storefront_data": {},
+                        "status": "active",
+                        "created_at": "2024-01-01T00:00:00Z",
+                        "updated_at": "2024-01-01T00:00:00Z",
+                    },
+                },
+                {
+                    "model": "catalog.productimage",
+                    "pk": 401,
+                    "fields": {
+                        "product": 201,
+                        "image": "catalog/products/fixture.webp",
+                        "alt_text": "Fixture product",
+                        "position": 0,
+                    },
+                },
+                {
+                    "model": "catalog.productvariant",
+                    "pk": 501,
+                    "fields": {
+                        "product": 201,
+                        "image": 401,
+                        "size": "M",
+                        "color": "Black",
+                        "sku": "FIXTURE-PRODUCT-001-M-BLACK",
+                        "stock_quantity": 2,
+                        "additional_price": "0.00",
+                        "is_active": True,
+                    },
+                },
+            ]
+        )
+        through_model = Product.collections.through
+        fixture_items.append(
+            {
+                "model": through_model._meta.label_lower,
+                "pk": 601,
+                "fields": {
+                    field.name: (
+                        201 if field.remote_field.model == Product else 101
+                    )
+                    for field in through_model._meta.concrete_fields
+                    if not field.primary_key
+                },
+            }
+        )
+        manifest = fixture_manifest_from_items(fixture_items)
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            fixture_path = Path(temporary_directory) / "fixture.json"
+            fixture_path.write_text(json.dumps(fixture_items), encoding="utf-8")
+            command = Command()
+            command.stdout = StringIO()
+
+            command.import_fixture_into_database(
+                fixture_path,
+                manifest,
+                using="default",
+            )
+            imported_product = Product.objects.get(sku="FIXTURE-PRODUCT-001")
+            self.assertEqual(
+                imported_product.collections.get().slug,
+                "winter-collection",
+            )
+            image = imported_product.images.get()
+            variant = imported_product.variants.get()
+            self.assertEqual(image.image.name, "catalog/products/fixture.webp")
+            self.assertEqual(variant.image_id, image.pk)
+            self.assertEqual(Collection.objects.count(), 5)
+
+            command.import_fixture_into_database(
+                fixture_path,
+                manifest,
+                using="default",
+            )
+
+            self.assertEqual(Product.objects.count(), 1)
+            self.assertEqual(imported_product.images.count(), 1)
+            self.assertEqual(imported_product.variants.count(), 1)
+            self.assertEqual(Collection.objects.count(), 5)
 
 
 class CloudinaryMediaCommandTests(TestCase):

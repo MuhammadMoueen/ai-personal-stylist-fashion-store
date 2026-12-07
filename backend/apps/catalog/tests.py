@@ -1,11 +1,14 @@
 from io import BytesIO, StringIO
+from importlib import import_module
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from PIL import Image
 from rest_framework.test import APITestCase
 
@@ -23,6 +26,22 @@ def uploaded_image(name="test.jpg"):
     stream = BytesIO()
     Image.new("RGB", (12, 12), "white").save(stream, "JPEG")
     return SimpleUploadedFile(name, stream.getvalue(), content_type="image/jpeg")
+
+
+class CatalogMigrationSafetyTests(SimpleTestCase):
+    def test_postgres_migration_skips_in_transaction_product_import(self):
+        migration = import_module(
+            "apps.catalog.migrations."
+            "0005_product_featured_position_product_legacy_id_and_more"
+        )
+        historical_apps = mock.Mock()
+        schema_editor = SimpleNamespace(
+            connection=SimpleNamespace(vendor="postgresql")
+        )
+
+        migration.import_storefront_products(historical_apps, schema_editor)
+
+        historical_apps.get_model.assert_not_called()
 
 
 class CatalogAPITests(APITestCase):

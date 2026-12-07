@@ -6,9 +6,11 @@ from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
 )
-from apps.core.views import django_not_found
+from apps.core.views import HealthView, django_not_found
 
 urlpatterns = [
+    path('', HealthView.as_view(), name='root-health'),
+    path('health/', HealthView.as_view(), name='standalone-health'),
     path('admin/', admin.site.urls),
     path('api/v1/', include('apps.core.urls')),
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),

@@ -262,6 +262,10 @@ PRODUCTS = [
 
 
 def import_storefront_products(apps, schema_editor):
+    if schema_editor.connection.vendor == "postgresql":
+        # PostgreSQL storefront data is imported from the verified SQLite fixture.
+        return
+
     Category = apps.get_model("catalog", "Category")
     Product = apps.get_model("catalog", "Product")
     ProductImage = apps.get_model("catalog", "ProductImage")

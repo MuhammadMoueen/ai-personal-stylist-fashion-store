@@ -92,6 +92,13 @@ Create two Vercel projects from this repository:
   `collectstatic` during the build and serves collected static files from its
   CDN; the `staticfiles` storage remains separate from Cloudinary media storage.
 
+### Health endpoints
+
+`GET /` and `GET /health/` return a small `AI Fashion API` service-status
+response. The existing `GET /api/v1/health/` endpoint remains available.
+These process-level checks do not test database or third-party service
+connectivity.
+
 Use HTTPS custom domains where possible, preferably frontend and API hostnames
 under the same registrable domain (for example `www.example.com` and
 `api.example.com`). Then set the exact frontend origin in both CORS and CSRF
@@ -129,20 +136,25 @@ verification:
    recreated from migration files rather than copied as application data. The
    fixture contains user password hashes and other private application data.
    Keep it private and do not commit it.
-3. In a separate PowerShell session, set `DIRECT_URL` securely and select the
-   direct role for the import process:
+3. Before any schema or data changes, create a Neon testing branch from the
+   current production branch and verify its endpoint and database identity in
+   Neon Console. Confirm a recoverable production restore point exists. Do
+   not run migration or import commands against production before those checks.
+   In a separate PowerShell session, set `DIRECT_URL` securely and select the
+   direct role for the testing-branch process:
 
    ```powershell
    $env:DJANGO_DATABASE_ROLE = "direct"
    ```
 
-   Ensure `DIRECT_URL` is available to that process through a secure local
-   environment mechanism; the command refuses to use the pooled URL for import.
-4. Confirm the Neon target is fresh. The command checks for application rows
-   before changing the target and refuses to continue if it finds any. It then
-   applies Django migrations using temporary local storage for migration-time
-   demo images, clears only the migration-generated rows from the verified
-   empty target, and loads the SQLite fixture with original primary keys.
+   Ensure `DIRECT_URL` points to the testing branch through a secure local
+   environment mechanism. The migration and import commands refuse pooled
+   runtime connections.
+4. On the testing branch only, inspect `showmigrations` and
+   `migrate --plan`, then apply pending migrations. PostgreSQL skips the
+   migration-time sample-product import in `catalog.0005`; SQLite retains its
+   existing migration behavior. This avoids combining deferred foreign-key
+   trigger work with the migration's deferred index creation.
 5. Import and verify:
 
    ```powershell
@@ -150,13 +162,21 @@ verification:
    .\.venv\Scripts\python.exe manage.py neon_data verify
    ```
 
-   The command compares every model row count, a per-model primary-key
-   fingerprint, and every foreign-key / one-to-one relationship count against
-   the SQLite manifest, then asks PostgreSQL to check its constraints. Fixture
-   loading preserves primary keys, password hashes, and many-to-many through
-   row IDs. Database constraints validate ordinary foreign keys; generic
-   relations are stored as their serialized values and do not have
-   database-level foreign-key constraints.
+   The importer requires all migrations to be applied and only writes catalog
+   fixture records. It reconciles collections by slug, preserves the existing
+   seeded collections, creates only missing fixture collections, and remaps
+   collection relationships instead of relying on matching primary keys. It
+   refuses to proceed if unexpected catalog records exist. It never runs
+   migrations, flushes, or deletes records. Re-running after a verified
+   successful import is a no-op; an incomplete or conflicting catalog state
+   stops for manual review. Verification checks catalog counts, primary-key
+   fingerprints, relationships, and database constraints.
+
+Review the testing-branch migration and import counts, images, variants, and
+collection assignments before considering production. Take and verify a
+production recovery point, then repeat only the approved migration/import
+steps against production. The repository has no Neon management access and
+cannot create or verify branches or recovery points on your behalf.
 
 These are preparation commands only. The Django schema migration history is
 created from the project's migration files; application model rows and
