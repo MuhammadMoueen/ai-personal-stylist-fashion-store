@@ -11,7 +11,7 @@ from cloudinary.exceptions import NotFound
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
@@ -66,6 +66,61 @@ class FoundationEndpointTests(TestCase):
         response = self.client.get("/", HTTP_HOST="unlisted.example")
 
         self.assertEqual(response.status_code, 400)
+
+
+class ProductionCorsTests(SimpleTestCase):
+    production_origin = "https://www.aifashion.live"
+    preflight_paths = (
+        "/api/v1/auth/status/",
+        "/api/v1/products/",
+        "/api/v1/collections/",
+    )
+
+    @override_settings(
+        CORS_ALLOWED_ORIGINS=["https://www.aifashion.live"],
+        CORS_ALLOW_CREDENTIALS=True,
+        CSRF_TRUSTED_ORIGINS=["https://www.aifashion.live"],
+    )
+    def test_production_frontend_origin_can_preflight_api_routes(self):
+        for path in self.preflight_paths:
+            with self.subTest(path=path):
+                response = self.client.options(
+                    path,
+                    HTTP_ORIGIN=self.production_origin,
+                    HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+                    HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type,x-csrftoken",
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    response["Access-Control-Allow-Origin"],
+                    self.production_origin,
+                )
+                self.assertEqual(
+                    response["Access-Control-Allow-Credentials"],
+                    "true",
+                )
+                self.assertIn("GET", response["Access-Control-Allow-Methods"])
+                allowed_headers = {
+                    header.strip().lower()
+                    for header in response["Access-Control-Allow-Headers"].split(",")
+                }
+                self.assertTrue(
+                    {"content-type", "x-csrftoken"}.issubset(allowed_headers)
+                )
+
+    @override_settings(
+        CORS_ALLOWED_ORIGINS=["https://www.aifashion.live"],
+        CORS_ALLOW_CREDENTIALS=True,
+    )
+    def test_preflight_does_not_allow_an_unlisted_origin(self):
+        response = self.client.options(
+            "/api/v1/products/",
+            HTTP_ORIGIN="https://unlisted.example",
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+        )
+
+        self.assertNotIn("Access-Control-Allow-Origin", response)
 
 
 class NeonFixtureImportTests(TestCase):

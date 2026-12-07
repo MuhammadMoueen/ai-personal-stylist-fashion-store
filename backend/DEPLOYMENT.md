@@ -82,6 +82,21 @@ Create two Vercel projects from this repository:
 - Do not add a legacy custom Python builder configuration unless the current
   Vercel dashboard requires it.
 - Configure all required backend variables listed above in the Vercel project settings.
+- In the backend Vercel project's Production environment, set these exact
+  values (include any additional explicitly trusted frontend origins as
+  comma-separated values only when needed):
+
+  ```text
+  CORS_ALLOWED_ORIGINS=https://www.aifashion.live
+  CSRF_TRUSTED_ORIGINS=https://www.aifashion.live
+  FRONTEND_URL=https://www.aifashion.live
+  ```
+
+  Add these variables to Preview or Development only if those deployments
+  should accept requests from the production frontend. Do not use `*` or allow
+  all origins. `CorsMiddleware` is already positioned before
+  `CommonMiddleware`, and credentialed CORS is enabled; the exact origin
+  allowlist permits browser requests and preflights.
 - Set `DJANGO_DATABASE_ROLE=runtime`; keep `DATABASE_URL` pooled and use the
   direct URL only for separately invoked migration operations.
 - Set `DJANGO_ALLOWED_HOSTS` to the backend's actual hostnames, such as the
