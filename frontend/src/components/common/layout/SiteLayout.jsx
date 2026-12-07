@@ -1,7 +1,7 @@
 import { Outlet, useLocation } from "react-router-dom";
 import AnnouncementBar from "../AnnouncementBar.jsx";
-import Footer from "../Footer/Footer.jsx";
-import Header from "../Header/Header.jsx";
+import Footer from "../Footer/footer.jsx";
+import Header from "../Header/header.jsx";
 import NewsletterSection from "../../home/NewsletterSection.jsx";
 
 function SiteLayout() {
