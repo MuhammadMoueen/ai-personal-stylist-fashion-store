@@ -1,13 +1,47 @@
 from django.contrib.auth.models import User
+from django.core import serializers
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import TestCase, override_settings
 from PIL import Image
 import io
 import tempfile
+from pathlib import Path
 from unittest.mock import patch
 from rest_framework.test import APIClient, APITestCase
 
 from .models import SavedAddress
+
+
+class UserProfileFixtureTests(TestCase):
+    def test_loading_user_and_profile_fixture_does_not_create_duplicate_profile(self):
+        user = User.objects.create_user(
+            username="fixture-customer",
+            email="fixture@example.com",
+            password="SecurePassword!123",
+        )
+        user_id = user.pk
+        profile_id = user.profile.pk
+        user.profile.full_name = "Fixture Customer"
+        user.profile.save(update_fields=["full_name"])
+        fixture_json = serializers.serialize("json", [user, user.profile])
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fixture_path = Path(temp_dir) / "accounts.json"
+            fixture_path.write_text(fixture_json, encoding="utf-8")
+            user.delete()
+            call_command("loaddata", str(fixture_path), verbosity=0)
+
+        self.assertTrue(User.objects.filter(pk=user_id).exists())
+        self.assertEqual(
+            User.objects.get(pk=user_id).profile.pk,
+            profile_id,
+        )
+        self.assertEqual(
+            User.objects.get(pk=user_id).profile.full_name,
+            "Fixture Customer",
+        )
+
 
 class AccountAPITests(APITestCase):
     def test_registration_login_status_profile_and_password_change(self):

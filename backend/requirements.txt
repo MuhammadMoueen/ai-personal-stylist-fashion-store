@@ -6,3 +6,6 @@ python-dotenv>=1.2,<2
 django-filter>=25,<27
 Pillow>=12,<14
 google-auth-oauthlib>=1.2,<2
+dj-database-url>=2.3,<3
+psycopg[binary]>=3.2,<4
+django-cloudinary-storage>=0.3,<0.4

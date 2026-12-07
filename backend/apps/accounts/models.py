@@ -34,8 +34,8 @@ class UserProfile(models.Model):
 
 
 @receiver(post_save, sender=User)
-def ensure_user_profile(sender, instance, created, **kwargs):
-    if created:
+def ensure_user_profile(sender, instance, created, raw=False, **kwargs):
+    if created and not raw:
         UserProfile.objects.create(
             user=instance,
             full_name=instance.get_full_name(),
