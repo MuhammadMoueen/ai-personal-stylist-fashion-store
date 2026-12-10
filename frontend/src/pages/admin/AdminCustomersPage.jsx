@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
 import AdminSidebar from "../../components/admin/AdminSidebar.jsx";
 import AdminHeader from "../../components/admin/AdminHeader.jsx";
@@ -6,14 +6,16 @@ import CustomerSummaryCards from "../../components/admin/customers/CustomerSumma
 import CustomersTable from "../../components/admin/customers/CustomersTable.jsx";
 import CustomerFormModal from "../../components/admin/customers/CustomerFormModal.jsx";
 import CustomerDetailsModal from "../../components/admin/customers/CustomerDetailsModal.jsx";
-import { adminCustomersData } from "../../data/adminCustomersData.js";
 import customerAvatar from "../../assets/profile/1.webp";
+import { apiRequest } from "../../lib/apiClient.js";
 
 const PAGE_SIZE = 10;
 
 function AdminCustomersPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [customers, setCustomers] = useState(adminCustomersData);
+  const [customers, setCustomers] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Customers");
   const [timeFilter, setTimeFilter] = useState("All Time");
@@ -23,6 +25,42 @@ function AdminCustomersPage() {
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [viewingCustomer, setViewingCustomer] = useState(null);
   const [feedback, setFeedback] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadCustomers = async () => {
+      try {
+        let next = "/admin/customers/?page_size=100";
+        const loaded = [];
+        while (next) {
+          const page = await apiRequest(next, { signal: controller.signal });
+          const records = Array.isArray(page) ? page : page.results || [];
+          loaded.push(...records.map((customer) => ({
+            id: customer.id,
+            name: customer.full_name || `${customer.first_name} ${customer.last_name}`.trim() || customer.username,
+            email: customer.email,
+            phone: customer.phone || "",
+            orders: customer.order_count || 0,
+            totalSpent: 0,
+            status: customer.is_active ? "Active" : "Inactive",
+            joinedDate: customer.date_joined?.slice(0, 10) || "",
+            avatar: customerAvatar,
+          })));
+          next = Array.isArray(page) ? null : page.next;
+        }
+        if (!controller.signal.aborted) {
+          setCustomers(loaded);
+          setLoadError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+    loadCustomers();
+    return () => controller.abort();
+  }, []);
 
   const filteredCustomers = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -95,45 +133,56 @@ function AdminCustomersPage() {
     setFormOpen(true);
   };
 
-  const saveCustomer = (values) => {
-    if (editingCustomer) {
-      setCustomers((current) =>
-        current.map((customer) =>
-          customer.id === editingCustomer.id
-            ? { ...customer, ...values }
-            : customer,
-        ),
-      );
-      setFeedback(`${values.name} updated successfully.`);
-    } else {
-      setCustomers((current) => [
-        {
-          ...values,
-          id: `customer-${Date.now()}`,
-          orders: 0,
-          totalSpent: 0,
-          joinedDate: new Date().toISOString().slice(0, 10),
-          avatar: customerAvatar,
-        },
-        ...current,
-      ]);
-      setFeedback(`${values.name} added successfully.`);
+  const saveCustomer = async (values) => {
+    try {
+      const body = {
+        full_name: values.name,
+        email: values.email,
+        phone: values.phone,
+        is_active: values.status === "Active",
+      };
+      const saved = editingCustomer
+        ? await apiRequest(`/admin/customers/${editingCustomer.id}/`, { method: "PATCH", body })
+        : await apiRequest("/admin/customers/", { method: "POST", body });
+      const mapped = {
+        id: saved.id,
+        name: saved.full_name || `${saved.first_name} ${saved.last_name}`.trim() || saved.username,
+        email: saved.email,
+        phone: saved.phone || "",
+        orders: saved.order_count || 0,
+        totalSpent: 0,
+        status: saved.is_active ? "Active" : "Inactive",
+        joinedDate: saved.date_joined?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+        avatar: customerAvatar,
+      };
+      setCustomers((current) => editingCustomer
+        ? current.map((customer) => customer.id === mapped.id ? mapped : customer)
+        : [mapped, ...current]);
+      setFeedback(`${values.name} ${editingCustomer ? "updated" : "added"} successfully.`);
+    } catch (error) {
+      setFeedback(error.message || "Customer could not be saved.");
+      return;
     }
     setFormOpen(false);
     setEditingCustomer(null);
   };
 
-  const deleteCustomer = (customer) => {
+  const deleteCustomer = async (customer) => {
     if (!window.confirm(`Delete ${customer.name}?`)) return;
-    setCustomers((current) =>
-      current.filter((item) => item.id !== customer.id),
-    );
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      next.delete(customer.id);
-      return next;
-    });
-    setFeedback(`${customer.name} deleted.`);
+    try {
+      await apiRequest(`/admin/customers/${customer.id}/`, { method: "DELETE" });
+      setCustomers((current) =>
+        current.filter((item) => item.id !== customer.id),
+      );
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(customer.id);
+        return next;
+      });
+      setFeedback(`${customer.name} deleted.`);
+    } catch (error) {
+      setFeedback(error.message || "Customer could not be deleted.");
+    }
   };
 
   const exportCsv = () => {
@@ -217,7 +266,15 @@ function AdminCustomersPage() {
             </div>
           )}
 
-          <CustomerSummaryCards />
+          {loadError && (
+            <p role="alert" className="mb-4 rounded-[10px] border border-[#dfb3a6] bg-[#f8e8df] px-4 py-3 text-[12px] font-bold text-[#8a3d2e]">
+              Customers could not be loaded: {loadError}
+            </p>
+          )}
+          {isLoading && (
+            <p role="status" className="mb-4 text-[12px] font-bold text-[#604f40]">Loading customers...</p>
+          )}
+          <CustomerSummaryCards customers={customers} />
 
           <section className="mt-4 rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-3 shadow-[0_3px_10px_rgba(73,45,20,.035)]">
             <div className="grid gap-2 md:grid-cols-[minmax(220px,1fr)_150px_150px_auto_auto]">

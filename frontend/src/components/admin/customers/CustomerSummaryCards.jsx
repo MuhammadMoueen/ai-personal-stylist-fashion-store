@@ -1,6 +1,4 @@
 import { ShoppingCart, UserPlus, UserRound, UserX } from "lucide-react";
-import { adminCustomerSummary } from "../../../data/adminCustomersData.js";
-
 const icons = {
   users: UserRound,
   "user-plus": UserPlus,
@@ -8,10 +6,18 @@ const icons = {
   inactive: UserX,
 };
 
-function CustomerSummaryCards() {
+function CustomerSummaryCards({ customers = [] }) {
+  const active = customers.filter((customer) => customer.status === "Active").length;
+  const inactive = customers.length - active;
+  const summary = [
+    { label: "Total Customers", value: customers.length, icon: "users" },
+    { label: "Active Customers", value: active, icon: "user-plus" },
+    { label: "With Orders", value: customers.filter((customer) => customer.orders > 0).length, icon: "cart" },
+    { label: "Inactive", value: inactive, icon: "inactive" },
+  ];
   return (
     <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Customer summary">
-      {adminCustomerSummary.map(({ label, value, change, icon }) => {
+      {summary.map(({ label, value, change, icon }) => {
         const Icon = icons[icon];
         return (
           <article

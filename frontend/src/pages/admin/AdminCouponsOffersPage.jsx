@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   CheckCircle2,
@@ -18,9 +18,8 @@ import AdminSidebar from "../../components/admin/AdminSidebar.jsx";
 import AdminHeader from "../../components/admin/AdminHeader.jsx";
 import {
   activeOfferBanners,
-  couponSummaryCards,
-  staticCoupons,
 } from "../../data/adminCouponsData.js";
+import { apiRequest } from "../../lib/apiClient.js";
 
 const summaryIcons = {
   coupon: Ticket,
@@ -30,26 +29,15 @@ const summaryIcons = {
   coins: WalletCards,
 };
 
-const createExtraCoupons = () =>
-  Array.from({ length: 26 }, (_, index) => ({
-    code: `EXTRA${String(index + 1).padStart(2, "0")}`,
-    title: index % 2 === 0 ? "Seasonal Discount" : "Store Offer",
-    description: "Limited fashion store promotion",
-    discount: index % 3 === 0 ? "15% OFF" : "10% OFF",
-    minOrder: "Rs. 2,000",
-    usage: `${index * 18} / 1,000`,
-    validity: "Dec 1 – Dec 31, 2026",
-    status: index % 5 === 0 ? "Scheduled" : "Active",
-  }));
-
 const emptyCoupon = {
   code: "",
   title: "",
   description: "",
   discount: "10% OFF",
   minOrder: "Rs. 2,000",
-  usage: "0 / 1,000",
-  validity: "Dec 1 – Dec 31, 2026",
+  usage: "0",
+  startDate: new Date().toISOString().slice(0, 10),
+  expiryDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
   status: "Active",
 };
 
@@ -66,11 +54,15 @@ function CouponModal({ coupon, onClose, onSave }) {
 
   const submit = (event) => {
     event.preventDefault();
-    if (!form.code.trim() || !form.title.trim() || !form.description.trim()) {
-      setError("Code, title, and description are required.");
+    if (!form.code.trim() || !form.description.trim()) {
+      setError("Code and description are required.");
       return;
     }
-    onSave({ ...form, code: form.code.trim().toUpperCase(), title: form.title.trim() });
+    if (!form.startDate || !form.expiryDate || form.expiryDate <= form.startDate) {
+      setError("Expiry date must be after the start date.");
+      return;
+    }
+    onSave({ ...form, code: form.code.trim().toUpperCase(), title: form.title.trim() || form.code.trim().toUpperCase() });
   };
 
   return (
@@ -98,14 +90,20 @@ function CouponModal({ coupon, onClose, onSave }) {
             ["code", "Coupon Code"],
             ["title", "Title"],
             ["minOrder", "Minimum Order"],
-            ["usage", "Usage"],
-            ["validity", "Validity"],
           ].map(([name, label]) => (
             <label key={name} className={`text-[12px] font-extrabold text-[#302319] ${name === "validity" ? "sm:col-span-2" : ""}`}>
               {label}
               <input name={name} value={form[name]} onChange={update} className="mt-1 h-11 w-full rounded-[10px] border border-[#e5d5c1] px-3 text-[13px] outline-none" />
             </label>
           ))}
+          <label className="text-[12px] font-extrabold text-[#302319]">
+            Start Date
+            <input type="date" name="startDate" value={form.startDate} onChange={update} className="mt-1 h-11 w-full rounded-[10px] border border-[#e5d5c1] px-3 text-[13px] outline-none" />
+          </label>
+          <label className="text-[12px] font-extrabold text-[#302319]">
+            Expiry Date
+            <input type="date" name="expiryDate" value={form.expiryDate} onChange={update} className="mt-1 h-11 w-full rounded-[10px] border border-[#e5d5c1] px-3 text-[13px] outline-none" />
+          </label>
           <label className="text-[12px] font-extrabold text-[#302319] sm:col-span-2">
             Description
             <input name="description" value={form.description} onChange={update} className="mt-1 h-11 w-full rounded-[10px] border border-[#e5d5c1] px-3 text-[13px] outline-none" />
@@ -113,13 +111,13 @@ function CouponModal({ coupon, onClose, onSave }) {
           <label className="text-[12px] font-extrabold text-[#302319]">
             Discount
             <select name="discount" value={form.discount} onChange={update} className="mt-1 h-11 w-full rounded-[10px] border border-[#e5d5c1] bg-white px-3 text-[13px]">
-              {["10% OFF", "15% OFF", "20% OFF", "25% OFF", "30% OFF", "Free Ship"].map((option) => <option key={option}>{option}</option>)}
+              {["10% OFF", "15% OFF", "20% OFF", "25% OFF", "30% OFF", "Rs. 500 OFF", "Rs. 1000 OFF"].map((option) => <option key={option}>{option}</option>)}
             </select>
           </label>
           <label className="text-[12px] font-extrabold text-[#302319]">
             Status
             <select name="status" value={form.status} onChange={update} className="mt-1 h-11 w-full rounded-[10px] border border-[#e5d5c1] bg-white px-3 text-[13px]">
-              <option>Active</option><option>Scheduled</option>
+              <option>Active</option><option>Inactive</option>
             </select>
           </label>
         </div>
@@ -134,7 +132,9 @@ function CouponModal({ coupon, onClose, onSave }) {
 function AdminCouponsOffersPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("Coupons");
-  const [coupons, setCoupons] = useState([...staticCoupons, ...createExtraCoupons()]);
+  const [coupons, setCoupons] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
@@ -142,6 +142,45 @@ function AdminCouponsOffersPage() {
   const [modalCoupon, setModalCoupon] = useState(null);
   const [modalMode, setModalMode] = useState(null);
   const pageSize = 6;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadCoupons = async () => {
+      try {
+        const page = await apiRequest("/admin/coupons/?page_size=100", { signal: controller.signal });
+        const records = Array.isArray(page) ? page : page.results || [];
+        const mapped = records.map((coupon) => ({
+          id: coupon.id,
+          code: coupon.code,
+          title: coupon.description || coupon.code,
+          description: coupon.description || "",
+          discount: coupon.discount_type === "Percentage"
+            ? `${Number(coupon.discount_value)}% OFF`
+            : `Rs. ${Number(coupon.discount_value).toLocaleString("en-PK")} OFF`,
+          discount_type: coupon.discount_type,
+          discount_value: coupon.discount_value,
+          minOrder: `Rs. ${Number(coupon.minimum_order_amount).toLocaleString("en-PK")}`,
+          minimum_order_amount: coupon.minimum_order_amount,
+          usage: `${coupon.total_usage_count || 0}${coupon.usage_limit ? ` / ${coupon.usage_limit}` : ""}`,
+          usage_limit: coupon.usage_limit,
+          startDate: coupon.start_date?.slice(0, 10) || "",
+          expiryDate: coupon.expiry_date?.slice(0, 10) || "",
+          validity: `${coupon.start_date?.slice(0, 10) || ""} – ${coupon.expiry_date?.slice(0, 10) || ""}`,
+          status: coupon.is_active ? "Active" : "Inactive",
+        }));
+        if (!controller.signal.aborted) {
+          setCoupons(mapped);
+          setLoadError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+    loadCoupons();
+    return () => controller.abort();
+  }, []);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -160,30 +199,86 @@ function AdminCouponsOffersPage() {
   const safePage = Math.min(currentPage, totalPages);
   const pageCoupons = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const saveCoupon = (values) => {
-    if (modalMode === "edit") {
-      setCoupons((current) =>
-        current.map((coupon) =>
-          coupon.code === modalCoupon.code ? { ...coupon, ...values } : coupon,
-        ),
-      );
-    } else {
-      setCoupons((current) => [{ ...values }, ...current]);
+  const mapSavedCoupon = (coupon) => ({
+    id: coupon.id,
+    code: coupon.code,
+    title: coupon.description || coupon.code,
+    description: coupon.description || "",
+    discount: coupon.discount_type === "Percentage"
+      ? `${Number(coupon.discount_value)}% OFF`
+      : `Rs. ${Number(coupon.discount_value).toLocaleString("en-PK")} OFF`,
+    discount_type: coupon.discount_type,
+    discount_value: coupon.discount_value,
+    minOrder: `Rs. ${Number(coupon.minimum_order_amount).toLocaleString("en-PK")}`,
+    minimum_order_amount: coupon.minimum_order_amount,
+    usage: `${coupon.total_usage_count || 0}${coupon.usage_limit ? ` / ${coupon.usage_limit}` : ""}`,
+    usage_limit: coupon.usage_limit,
+    startDate: coupon.start_date?.slice(0, 10) || "",
+    expiryDate: coupon.expiry_date?.slice(0, 10) || "",
+    validity: `${coupon.start_date?.slice(0, 10) || ""} – ${coupon.expiry_date?.slice(0, 10) || ""}`,
+    status: coupon.is_active ? "Active" : "Inactive",
+  });
+
+  const saveCoupon = async (values) => {
+    const percentage = values.discount.includes("%");
+    const discountValue = percentage
+      ? Number(values.discount.replace(/[^0-9.]/g, "")) || 10
+      : Number(values.discount.replace(/[^0-9.]/g, "")) || 500;
+    const minimumOrder = Number(String(values.minOrder).replace(/[^0-9.]/g, "")) || 0;
+    const body = {
+      code: values.code,
+      description: values.description,
+      discount_type: percentage ? "Percentage" : "Fixed",
+      discount_value: discountValue,
+      minimum_order_amount: minimumOrder,
+      start_date: `${values.startDate}T00:00:00Z`,
+      expiry_date: `${values.expiryDate}T23:59:59Z`,
+      is_active: values.status === "Active",
+    };
+    try {
+      const saved = modalMode === "edit"
+        ? await apiRequest(`/admin/coupons/${encodeURIComponent(modalCoupon.code)}/`, { method: "PATCH", body })
+        : await apiRequest("/admin/coupons/", { method: "POST", body });
+      const mapped = mapSavedCoupon(saved);
+      setCoupons((current) => modalMode === "edit"
+        ? current.map((coupon) => coupon.code === modalCoupon.code ? mapped : coupon)
+        : [mapped, ...current]);
+      setModalMode(null);
+      setModalCoupon(null);
+    } catch (error) {
+      setLoadError(error.message || "Coupon could not be saved.");
     }
-    setModalMode(null);
-    setModalCoupon(null);
   };
 
-  const copyCoupon = (coupon) => {
-    setCoupons((current) => [
-      { ...coupon, code: `${coupon.code}-COPY`, title: `${coupon.title} Copy` },
-      ...current,
-    ]);
+  const copyCoupon = async (coupon) => {
+    try {
+      const saved = await apiRequest("/admin/coupons/", {
+        method: "POST",
+        body: {
+          code: `${coupon.code}-COPY`,
+          description: `${coupon.title} Copy`,
+          discount_type: coupon.discount_type || "Percentage",
+          discount_value: coupon.discount_value || 10,
+          minimum_order_amount: coupon.minimum_order_amount || 0,
+          start_date: `${coupon.startDate}T00:00:00Z`,
+          expiry_date: `${coupon.expiryDate}T23:59:59Z`,
+          is_active: true,
+        },
+      });
+      setCoupons((current) => [mapSavedCoupon(saved), ...current]);
+    } catch (error) {
+      setLoadError(error.message || "Coupon could not be copied.");
+    }
   };
 
-  const deleteCoupon = (coupon) => {
+  const deleteCoupon = async (coupon) => {
     if (!window.confirm(`Delete coupon ${coupon.code}?`)) return;
-    setCoupons((current) => current.filter((item) => item.code !== coupon.code));
+    try {
+      await apiRequest(`/admin/coupons/${encodeURIComponent(coupon.code)}/`, { method: "DELETE" });
+      setCoupons((current) => current.filter((item) => item.code !== coupon.code));
+    } catch (error) {
+      setLoadError(error.message || "Coupon could not be deleted.");
+    }
   };
 
   const toggleAll = () => {
@@ -219,8 +314,22 @@ function AdminCouponsOffersPage() {
       <main className="min-w-0 flex-1 overflow-y-auto overscroll-contain lg:col-start-2">
         <AdminHeader onOpenSidebar={() => setSidebarOpen(true)} title="Coupons & Offers" subtitle="Create, manage, and track discount coupons and special offers." showWelcome={false} />
         <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-7" style={{ zoom: "var(--admin-content-zoom, 1)" }}>
+          {loadError && (
+            <p role="alert" className="mb-4 rounded-[10px] border border-[#dfb3a6] bg-[#f8e8df] px-4 py-3 text-[12px] font-bold text-[#8a3d2e]">
+              {loadError}
+            </p>
+          )}
+          {isLoading && (
+            <p role="status" className="mb-4 text-[12px] font-bold text-[#604f40]">Loading coupons...</p>
+          )}
           <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" aria-label="Coupon summary">
-            {couponSummaryCards.map(({ label, value, change, icon }) => {
+            {[
+              { label: "Active Coupons", value: coupons.filter((coupon) => coupon.status === "Active").length, icon: "coupon" },
+              { label: "Percentage", value: coupons.filter((coupon) => coupon.discount?.includes("%")).length, icon: "percent" },
+              { label: "Fixed Offers", value: coupons.filter((coupon) => !coupon.discount?.includes("%")).length, icon: "gift" },
+              { label: "Uses", value: coupons.reduce((total, coupon) => total + Number(String(coupon.usage).split("/")[0].trim() || 0), 0), icon: "coins" },
+              { label: "Inactive", value: coupons.filter((coupon) => coupon.status !== "Active").length, icon: "hand" },
+            ].map(({ label, value, icon }) => {
               const Icon = summaryIcons[icon];
               return (
                 <article key={label} className="flex min-h-[84px] items-center gap-3 rounded-[15px] border border-[#eee5d7] bg-[#fffaf4] px-4">
@@ -231,7 +340,6 @@ function AdminCouponsOffersPage() {
                     <p className="text-[11px] font-extrabold text-[#604f40]">{label}</p>
                     <p className="mt-1 flex flex-wrap items-end gap-2 text-[21px] font-extrabold leading-none">
                       {value}
-                      {change && <span className="pb-[2px] text-[10px] text-[#279c58]">↑ {change}</span>}
                     </p>
                   </div>
                 </article>
@@ -264,7 +372,7 @@ function AdminCouponsOffersPage() {
                   <input value={search} onChange={(event) => { setSearch(event.target.value); setCurrentPage(1); }} placeholder="Search by code or title..." className="min-w-0 flex-1 bg-transparent text-[12px] outline-none" />
                 </label>
                 <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setCurrentPage(1); }} className="h-[44px] rounded-[9px] border border-[#eadbc7] bg-white px-3 text-[12px] font-bold">
-                  {["All Status", "Active", "Scheduled"].map((status) => <option key={status}>{status}</option>)}
+                  {["All Status", "Active", "Inactive"].map((status) => <option key={status}>{status}</option>)}
                 </select>
                 <button type="button" onClick={() => { setModalCoupon(null); setModalMode("add"); }} className="flex h-[44px] items-center justify-center gap-2 rounded-[9px] bg-[#704316] px-5 text-[12px] font-extrabold text-white">
                   <span className="text-[18px]">+</span> Create Coupon

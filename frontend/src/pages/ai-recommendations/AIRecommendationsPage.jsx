@@ -6,6 +6,7 @@ import {
   Shirt,
   Sparkles,
   PartyPopper,
+  Trash2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import OutfitCard from "../../components/ai-recommendations/OutfitCard.jsx";
@@ -75,6 +76,9 @@ function AIRecommendationsPage() {
   const [loadError, setLoadError] = useState("");
   const [preferenceMessage, setPreferenceMessage] = useState("");
   const [actionMessage, setActionMessage] = useState("");
+  const [savedStyles, setSavedStyles] = useState([]);
+  const [savedStylesLoading, setSavedStylesLoading] = useState(true);
+  const [savedStylesError, setSavedStylesError] = useState("");
   const { addCatalogItemToCart, addToCart, toggleWishlist, wishlistIds } =
     useShopState();
   const { user } = useAuth();
@@ -91,6 +95,15 @@ function AIRecommendationsPage() {
       setRecommendations((response.recommendations || []).map(mapRecommendation));
       setPreferenceMessage(response.message || "");
       setLoadError("");
+      if (user) {
+        apiRequest("/ai/recommendations/history/")
+          .then((records) => {
+            if (!signal?.aborted) {
+              setSavedStyles(Array.isArray(records) ? records : []);
+            }
+          })
+          .catch(() => {});
+      }
     } catch (error) {
       if (!signal?.aborted) {
         setLoadError(error.message || "Recommendations could not be loaded.");
@@ -100,7 +113,7 @@ function AIRecommendationsPage() {
     } finally {
       if (!signal?.aborted) setIsLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,6 +122,26 @@ function AIRecommendationsPage() {
     );
     return () => controller.abort();
   }, [requestRecommendations]);
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+    const controller = new AbortController();
+    apiRequest("/ai/recommendations/history/", { signal: controller.signal })
+      .then((records) => {
+        if (!controller.signal.aborted) setSavedStyles(Array.isArray(records) ? records : []);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setSavedStylesError(error.message || "Saved styles could not be loaded.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSavedStylesLoading(false);
+      });
+    return () => controller.abort();
+  }, [user]);
 
   const visibleOutfits = useMemo(() => {
     if (activeCategory === "All Looks") return recommendations;
@@ -177,6 +210,20 @@ function AIRecommendationsPage() {
     setLoadError("");
     setActionMessage("");
     void requestRecommendations(appliedPreferences);
+  };
+
+  const removeSavedStyle = async (recordId) => {
+    try {
+      await apiRequest(`/ai/recommendations/history/${recordId}/`, {
+        method: "DELETE",
+      });
+      setSavedStyles((current) =>
+        current.filter((record) => record.id !== recordId),
+      );
+      setActionMessage("Saved style removed.");
+    } catch (error) {
+      setSavedStylesError(error.message || "Saved style could not be removed.");
+    }
   };
 
   return (
@@ -293,6 +340,85 @@ function AIRecommendationsPage() {
           </button>
         </div>
       </section>
+
+      {user && (
+        <section
+          aria-labelledby="saved-styles-heading"
+          className="mx-auto w-full max-w-[1240px] px-4 pb-8 pt-2 sm:px-6 lg:px-7"
+        >
+          <h2
+            id="saved-styles-heading"
+            className="font-display text-[25px] font-bold text-[#2d1c11]"
+          >
+            Saved Styles
+          </h2>
+          {savedStylesLoading ? (
+            <p role="status" className="mt-4 text-sm text-[#604a36]">
+              Loading saved styles...
+            </p>
+          ) : savedStylesError ? (
+            <p role="alert" className="mt-4 rounded-xl bg-[#fff0ed] p-4 text-sm text-[#8d2b24]">
+              {savedStylesError}
+            </p>
+          ) : savedStyles.length === 0 ? (
+            <p className="mt-4 rounded-2xl border border-[#efdfcf] bg-[#fffaf5] p-6 text-center text-sm text-[#604a36]">
+              No saved styles yet.
+            </p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {savedStyles.map((record) => {
+                const firstRecommendation = record.recommendations?.[0];
+                const product = firstRecommendation
+                  ? mapRecommendation(firstRecommendation)
+                  : null;
+                return (
+                  <article
+                    key={record.id}
+                    className="overflow-hidden rounded-2xl border border-[#eadbc8] bg-[#fffaf5]"
+                  >
+                    {product?.mainImage ? (
+                      <img
+                        src={product.mainImage}
+                        alt={product.name}
+                        className="aspect-[4/4.5] w-full object-cover"
+                      />
+                    ) : (
+                      <div className="grid aspect-[4/4.5] place-items-center bg-[#f6eadc] text-[#704316]">
+                        <Shirt size={32} aria-hidden="true" />
+                      </div>
+                    )}
+                    <div className="p-4">
+                      <p className="font-display text-lg font-bold text-[#302319]">
+                        {product?.name || "Saved outfit"}
+                      </p>
+                      <p className="mt-1 text-xs text-[#604a36]">
+                        {record.preferences?.occasion || "Style"} / {record.preferences?.style || "Recommendation"}
+                      </p>
+                      {product && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/product/${product.slug}`)}
+                          className="mt-3 inline-flex min-h-9 w-full items-center justify-center rounded-full border border-[#d6b98f] px-3 text-xs font-bold text-[#704316]"
+                        >
+                          View product
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void removeSavedStyle(record.id)}
+                        className="mt-2 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-full text-xs font-bold text-[#9a3f35]"
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        Remove saved style
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="px-3 sm:px-5 lg:px-6">
         <VirtualTryOnBanner />

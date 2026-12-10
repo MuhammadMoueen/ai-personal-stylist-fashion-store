@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Edit3,
@@ -14,27 +14,52 @@ import {
 import AdminSidebar from "../../components/admin/AdminSidebar.jsx";
 import AdminHeader from "../../components/admin/AdminHeader.jsx";
 import SizeChartModal from "../../components/admin/size-data/SizeChartModal.jsx";
-import {
-  initialMeasurementRules,
-  initialProductMappings,
-  initialSizeCharts,
-  recommendationLogs,
-  sizeChartCategories,
-} from "../../data/adminSizeData.js";
+import { apiRequest } from "../../lib/apiClient.js";
+
+const sizeChartCategories = ["Men", "Women", "Kids", "Unisex", "Footwear", "Accessories"];
 
 const tabs = ["Size Charts", "Measurement Rules", "Size Mapping", "Recommendation Logs"];
+
+function chartStorefrontData(chart, existingData = {}) {
+  if (!chart) {
+    const next = { ...existingData };
+    delete next.size_chart;
+    return next;
+  }
+  const sizes = {};
+  chart.rows.forEach((row) => {
+    const dimensions = {};
+    chart.fields.forEach((field, index) => {
+      const [minimum, maximum] = String(row[index + 1]).split("–").map((part) => part.trim());
+      dimensions[field.toLowerCase()] = {
+        min: Number(minimum),
+        max: Number(maximum || minimum),
+      };
+    });
+    sizes[row[0]] = dimensions;
+  });
+  return {
+    ...existingData,
+    size_chart: {
+      unit: chart.unit === "INCHES" ? "in" : "cm",
+      sizes,
+    },
+  };
+}
 
 function AdminSizeDataPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("Size Charts");
-  const [charts, setCharts] = useState(initialSizeCharts);
-  const [selectedChartId, setSelectedChartId] = useState(initialSizeCharts[0].id);
+  const [charts, setCharts] = useState([]);
+  const [selectedChartId, setSelectedChartId] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState("All Categories");
   const [genderFilter, setGenderFilter] = useState("All Genders");
   const [search, setSearch] = useState("");
   const [chartModalOpen, setChartModalOpen] = useState(false);
   const [editingChart, setEditingChart] = useState(null);
-  const [rules, setRules] = useState(initialMeasurementRules);
+  const [rules, setRules] = useState([]);
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState(null);
   const [ruleDraft, setRuleDraft] = useState({
@@ -43,11 +68,73 @@ function AdminSizeDataPage() {
     unit: "CM",
     enabled: true,
   });
-  const [mappings, setMappings] = useState(initialProductMappings);
+  const [mappings, setMappings] = useState([]);
   const [mappingSearch, setMappingSearch] = useState("");
   const [logSearch, setLogSearch] = useState("");
   const [mappingDraft, setMappingDraft] = useState("");
   const [mappingProductId, setMappingProductId] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadProducts = async () => {
+      try {
+        const page = await apiRequest("/products/?page_size=100", { signal: controller.signal });
+        const products = Array.isArray(page) ? page : page.results || [];
+        const loadedCharts = [];
+        const loadedMappings = products.map((product) => {
+          const chart = product.storefront_data?.size_chart;
+          const chartId = chart ? `product-${product.slug}` : "";
+          if (chart && typeof chart.sizes === "object") {
+            const sizes = Object.entries(chart.sizes);
+            const fields = sizes.length
+              ? Object.keys(sizes[0][1]).filter((field) => field !== "id")
+              : [];
+            loadedCharts.push({
+              id: chartId,
+              slug: product.slug,
+              name: `${product.name} Size Chart`,
+              category: product.category?.name || "Unisex",
+              gender: product.category?.name || "Unisex",
+              unit: String(chart.unit || "cm").toUpperCase(),
+              updated: product.updated_at?.slice(0, 10) || "",
+              fields: fields.map((field) => field[0].toUpperCase() + field.slice(1)),
+              rows: sizes.map(([size, dimensions]) => [
+                size,
+                ...fields.map((field) => {
+                  const bounds = dimensions[field];
+                  if (!bounds) return "";
+                  return `${bounds.min ?? ""} – ${bounds.max ?? ""}`;
+                }),
+              ]),
+              storefrontData: product.storefront_data,
+            });
+          }
+          return {
+            id: `mapping-${product.id}`,
+            productId: product.slug,
+            productName: product.name,
+            sku: product.sku,
+            category: product.category?.name || "Uncategorized",
+            image: product.images?.[0]?.image || "",
+            chartId,
+            storefrontData: product.storefront_data || {},
+          };
+        });
+        if (!controller.signal.aborted) {
+          setCharts(loadedCharts);
+          setMappings(loadedMappings);
+          setSelectedChartId(loadedCharts[0]?.id || "");
+          setLoadError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+    loadProducts();
+    return () => controller.abort();
+  }, []);
 
   const selectedChart =
     charts.find((chart) => chart.id === selectedChartId) ?? charts[0];
@@ -64,8 +151,7 @@ function AdminSizeDataPage() {
   );
 
   const openAddChart = () => {
-    setEditingChart(null);
-    setChartModalOpen(true);
+    setLoadError("Add a product size chart by editing the selected product chart. No chart is stored unless a product is selected.");
   };
 
   const openEditChart = () => {
@@ -74,58 +160,71 @@ function AdminSizeDataPage() {
     setChartModalOpen(true);
   };
 
-  const saveChart = (values) => {
+  const saveChart = async (values) => {
     if (editingChart) {
-      setCharts((current) =>
-        current.map((chart) =>
-          chart.id === editingChart.id
-            ? {
-                ...chart,
-                ...values,
-                updated: new Date().toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                }),
-              }
-            : chart,
-        ),
-      );
-    } else {
-      const newChart = {
-        ...values,
-        id: `chart-${Date.now()}`,
-        updated: new Date().toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }),
-      };
-      setCharts((current) => [newChart, ...current]);
-      setSelectedChartId(newChart.id);
+      try {
+        const unit = values.unit === "Inches" ? "in" : "cm";
+        const sizes = {};
+        values.rows.forEach((row) => {
+          const dimensions = {};
+          values.fields.forEach((field, index) => {
+            const [minimum, maximum] = String(row[index + 1]).split("–").map((part) => part.trim());
+            dimensions[field.toLowerCase()] = {
+              min: Number(minimum),
+              max: Number(maximum || minimum),
+            };
+          });
+          sizes[row[0]] = dimensions;
+        });
+        const storefrontData = {
+          ...(editingChart.storefrontData || {}),
+          size_chart: { unit, sizes },
+        };
+        await apiRequest(`/products/${encodeURIComponent(editingChart.slug)}/`, {
+          method: "PATCH",
+          body: { storefront_data: storefrontData },
+        });
+        setCharts((current) =>
+          current.map((chart) =>
+            chart.id === editingChart.id
+              ? { ...chart, ...values, unit: unit.toUpperCase(), updated: new Date().toISOString().slice(0, 10), storefrontData }
+              : chart,
+          ),
+        );
+        setLoadError("");
+      } catch (error) {
+        setLoadError(error.message || "Size chart could not be saved.");
+        return;
+      }
     }
     setChartModalOpen(false);
     setEditingChart(null);
   };
 
-  const deleteChart = () => {
+  const deleteChart = async () => {
     if (!selectedChart) return;
     if (!window.confirm(`Delete ${selectedChart.name}?`)) return;
 
-    setCharts((current) => {
-      const remaining = current.filter(
-        (chart) => chart.id !== selectedChart.id,
-      );
-      setMappings((currentMappings) =>
-        currentMappings.map((mapping) =>
-          mapping.chartId === selectedChart.id
-            ? { ...mapping, chartId: "" }
-            : mapping,
-        ),
-      );
-      setSelectedChartId(remaining[0]?.id ?? "");
-      return remaining;
-    });
+    try {
+      const storefrontData = { ...(selectedChart.storefrontData || {}) };
+      delete storefrontData.size_chart;
+      await apiRequest(`/products/${encodeURIComponent(selectedChart.slug)}/`, {
+        method: "PATCH",
+        body: { storefront_data: storefrontData },
+      });
+      setCharts((current) => {
+        const remaining = current.filter((chart) => chart.id !== selectedChart.id);
+        setMappings((currentMappings) =>
+          currentMappings.map((mapping) =>
+            mapping.chartId === selectedChart.id ? { ...mapping, chartId: "" } : mapping,
+          ),
+        );
+        setSelectedChartId(remaining[0]?.id ?? "");
+        return remaining;
+      });
+    } catch (error) {
+      setLoadError(error.message || "Size chart could not be deleted.");
+    }
   };
 
   const openAddRule = () => {
@@ -176,7 +275,7 @@ function AdminSizeDataPage() {
     setRules((current) => current.filter((item) => item.id !== rule.id));
   };
 
-  const addMapping = (event) => {
+  const addMapping = async (event) => {
     event.preventDefault();
     if (!mappingProductId || !mappingDraft) return;
     const mapping = mappings.find((item) => item.id === mappingProductId);
@@ -190,13 +289,22 @@ function AdminSizeDataPage() {
     ) {
       return;
     }
-    setMappings((current) =>
-      current.map((mapping) =>
-        mapping.id === mappingProductId
-          ? { ...mapping, chartId: mappingDraft }
-          : mapping,
-      ),
-    );
+    try {
+      await apiRequest(`/products/${encodeURIComponent(mapping.productId)}/`, {
+        method: "PATCH",
+        body: { storefront_data: chartStorefrontData(chart, mapping.storefrontData || {}) },
+      });
+      setMappings((current) =>
+        current.map((item) =>
+          item.id === mappingProductId
+            ? { ...item, chartId: mappingDraft }
+            : item,
+        ),
+      );
+      setLoadError("");
+    } catch (error) {
+      setLoadError(error.message || "Size chart mapping could not be saved.");
+    }
     setMappingProductId("");
     setMappingDraft("");
   };
@@ -210,17 +318,13 @@ function AdminSizeDataPage() {
     );
   });
 
-  const visibleLogs = recommendationLogs.filter((log) =>
-    `${log.customer} ${log.product} ${log.recommendedSize ?? log.size}`
-      .toLowerCase()
-      .includes(logSearch.trim().toLowerCase()),
-  );
+  const visibleLogs = [];
 
   const summaryCards = [
-    ["Total Size Charts", String(charts.length), "T", "+14.3%"],
-    ["Product Mappings", String(mappings.filter((mapping) => mapping.chartId).length), "L", "+18.4%"],
-    ["Size Recommendations", "8,712", "U", "+22.9%"],
-    ["Accuracy Rate", "96.8%", "A", "+1.9%"],
+    ["Total Size Charts", String(charts.length), "T", ""],
+    ["Product Mappings", String(mappings.filter((mapping) => mapping.chartId).length), "L", ""],
+    ["Size Products", String(mappings.length), "U", ""],
+    ["Recommendation Service", "Deterministic", "A", ""],
   ];
 
   return (
@@ -239,6 +343,14 @@ function AdminSizeDataPage() {
         />
 
         <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-7" style={{ zoom: "var(--admin-content-zoom, 1)" }}>
+          {loadError && (
+            <p role="alert" className="mb-4 rounded-[10px] border border-[#dfb3a6] bg-[#f8e8df] px-4 py-3 text-[12px] font-bold text-[#8a3d2e]">
+              {loadError}
+            </p>
+          )}
+          {isLoading && (
+            <p role="status" className="mb-4 text-[12px] font-bold text-[#604f40]">Loading product size data...</p>
+          )}
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             {summaryCards.map(([label, value, iconText, change]) => (
               <article key={label} className="flex min-h-[84px] items-center gap-3 rounded-[15px] border border-[#eee5d7] bg-[#fffaf4] px-4">
@@ -418,8 +530,8 @@ function AdminSizeDataPage() {
               <section className="mt-4 grid gap-3 lg:grid-cols-3">
                 {[
                   ["Size Recommendation Logic", "Uses customer measurements and product size data to suggest a suitable size."],
-                  ["Recommendation Accuracy", "Mock accuracy: 96.8%"],
-                  ["Mapped Products", "Mock mapped products: 124"],
+                  ["Recommendation Confidence", "The API reports confidence and uncertainty based on chart coverage."],
+                  ["Mapped Products", `${mappings.filter((mapping) => mapping.chartId).length} products have a product size chart.`],
                 ].map(([title, copy]) => (
                   <article key={title} className="rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-4">
                     <h3 className="text-[13px] font-extrabold text-[#302319]">{title}</h3>
@@ -507,7 +619,7 @@ function AdminSizeDataPage() {
                         <td className="px-3 py-3">
                           <select
                             value={mapping.chartId}
-                            onChange={(event) => {
+                            onChange={async (event) => {
                               const chart = charts.find(
                                 (item) => item.id === event.target.value,
                               );
@@ -519,13 +631,27 @@ function AdminSizeDataPage() {
                               ) {
                                 return;
                               }
-                              setMappings((current) =>
-                                current.map((item) =>
-                                  item.id === mapping.id
-                                    ? { ...item, chartId: event.target.value }
-                                    : item,
-                                ),
-                              );
+                              try {
+                                await apiRequest(`/products/${encodeURIComponent(mapping.productId)}/`, {
+                                  method: "PATCH",
+                                  body: {
+                                    storefront_data: chartStorefrontData(
+                                      chart,
+                                      mapping.storefrontData || {},
+                                    ),
+                                  },
+                                });
+                                setMappings((current) =>
+                                  current.map((item) =>
+                                    item.id === mapping.id
+                                      ? { ...item, chartId: event.target.value }
+                                      : item,
+                                  ),
+                                );
+                                setLoadError("");
+                              } catch (error) {
+                                setLoadError(error.message || "Size chart mapping could not be saved.");
+                              }
                             }}
                             className="h-9 max-w-[220px] rounded-[8px] border border-[#eadbc7] bg-white px-2 text-[11px]"
                           >
@@ -541,7 +667,20 @@ function AdminSizeDataPage() {
                           </span>
                         </td>
                         <td className="px-3 py-3 text-right">
-                          <button type="button" onClick={() => setMappings((current) => current.map((item) => item.id === mapping.id ? { ...item, chartId: "" } : item))} aria-label={`Remove mapping for ${mapping.productName}`} className="inline-grid h-9 w-9 place-items-center rounded-full border border-[#eadbc7] text-[#9b4438]">
+                          <button type="button" onClick={async () => {
+                            try {
+                              await apiRequest(`/products/${encodeURIComponent(mapping.productId)}/`, {
+                                method: "PATCH",
+                                body: { storefront_data: chartStorefrontData(null, mapping.storefrontData || {}) },
+                              });
+                              setMappings((current) => current.map((item) =>
+                                item.id === mapping.id ? { ...item, chartId: "" } : item,
+                              ));
+                              setLoadError("");
+                            } catch (error) {
+                              setLoadError(error.message || "Size chart mapping could not be removed.");
+                            }
+                          }} aria-label={`Remove mapping for ${mapping.productName}`} className="inline-grid h-9 w-9 place-items-center rounded-full border border-[#eadbc7] text-[#9b4438]">
                             <Unlink size={15} />
                           </button>
                         </td>

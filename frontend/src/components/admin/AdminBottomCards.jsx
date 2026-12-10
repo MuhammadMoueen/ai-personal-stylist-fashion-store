@@ -9,7 +9,6 @@ import {
   Tag,
   UserRound,
 } from "lucide-react";
-import { recentActivities } from "../../data/adminDashboardData.js";
 
 export function QuickActionsCard() {
   const navigate = useNavigate();
@@ -56,7 +55,22 @@ const activityIcons = {
   settings: Settings,
 };
 
-export function RecentActivityCard() {
+function formatRelativeTime(value) {
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(value).getTime()) / 1000),
+  );
+  if (elapsedSeconds < 60) return "Just now";
+  if (elapsedSeconds < 3600) return `${Math.floor(elapsedSeconds / 60)}m ago`;
+  if (elapsedSeconds < 86400) return `${Math.floor(elapsedSeconds / 3600)}h ago`;
+  return `${Math.floor(elapsedSeconds / 86400)}d ago`;
+}
+
+export function RecentActivityCard({
+  notifications = [],
+  isLoading = false,
+  hasError = false,
+}) {
   const navigate = useNavigate();
   return (
     <article className="rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-5 shadow-[0_3px_10px_rgba(73,45,20,.035)]">
@@ -70,25 +84,51 @@ export function RecentActivityCard() {
         </button>
       </div>
       <div className="mt-3">
-        {recentActivities.map((activity, index) => {
-          const Icon = activityIcons[activity.icon];
+        {notifications.map((notification, index) => {
+          const icon =
+            notification.notification_type === "order"
+              ? "cart"
+              : notification.notification_type === "review"
+                ? "box"
+                : notification.notification_type === "system"
+                  ? "user"
+                  : "settings";
+          const Icon = activityIcons[icon];
           return (
             <div
-              key={activity.text}
+              key={notification.id}
               className={`grid grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-2 py-3 ${
-                index < recentActivities.length - 1 ? "border-b border-[#f2e8da]" : ""
+                index < notifications.length - 1 ? "border-b border-[#f2e8da]" : ""
               }`}
             >
               <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-[#fff0d6] text-[#5d8a3c]">
                 <Icon size={18} strokeWidth={1.9} aria-hidden="true" />
               </span>
               <p className="min-w-0 text-[11px] font-bold leading-tight text-[#302319]">
-                {activity.text}
+                <span className="block font-extrabold">{notification.title}</span>
+                <span className="mt-0.5 block font-medium">{notification.message}</span>
               </p>
-              <p className="whitespace-nowrap text-[10px] text-[#725f4b]">{activity.time}</p>
+              <time
+                dateTime={notification.created_at}
+                className="whitespace-nowrap text-[10px] text-[#725f4b]"
+              >
+                {formatRelativeTime(notification.created_at)}
+              </time>
             </div>
           );
         })}
+        {!isLoading && notifications.length === 0 && (
+          <p className="py-6 text-center text-[12px] text-[#604f40]">
+            {hasError
+              ? "Activity data is unavailable."
+              : "No recent customer or store activity."}
+          </p>
+        )}
+        {isLoading && (
+          <p className="py-6 text-center text-[12px] text-[#604f40]">
+            Loading activity…
+          </p>
+        )}
       </div>
     </article>
   );

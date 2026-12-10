@@ -26,15 +26,23 @@ export function mapCatalogProduct(product) {
     }))
     .filter((image) => image.src);
   const stockIsTracked = product.stock_is_tracked !== false;
+  const hasLiveRating =
+    Object.prototype.hasOwnProperty.call(product, "average_rating") &&
+    Object.prototype.hasOwnProperty.call(product, "review_count");
+  const ratingValue = hasLiveRating
+    ? product.average_rating
+    : storefrontData.rating;
+  const reviewCountValue = hasLiveRating
+    ? product.review_count
+    : storefrontData.review_count;
   const rating =
-    storefrontData.rating === null || storefrontData.rating === undefined
+    ratingValue === null || ratingValue === undefined
       ? null
-      : Number(storefrontData.rating);
+      : Number(ratingValue);
   const reviewCount =
-    storefrontData.review_count === null ||
-    storefrontData.review_count === undefined
+    reviewCountValue === null || reviewCountValue === undefined
       ? null
-      : Number(storefrontData.review_count);
+      : Number(reviewCountValue);
 
   return {
     id: product.legacy_id || `catalog:${product.slug}`,

@@ -1,5 +1,4 @@
 import { Coins, Layers, ShoppingBag, Users } from "lucide-react";
-import { adminSummaryCards } from "../../data/adminDashboardData.js";
 
 const icons = {
   "shopping-bag": ShoppingBag,
@@ -8,10 +7,43 @@ const icons = {
   coins: Coins,
 };
 
-function AdminSummaryCards() {
+function formatCurrency(value) {
+  return `Rs. ${Number(value || 0).toLocaleString("en-PK", {
+    maximumFractionDigits: 0,
+  })}`;
+}
+
+function AdminSummaryCards({ summary, isLoading }) {
+  const cards = [
+    {
+      label: "Total Orders",
+      value: summary?.total_orders ?? "—",
+      caption: "All-time orders",
+      icon: "shopping-bag",
+    },
+    {
+      label: "Total Customers",
+      value: summary?.total_customers ?? "—",
+      caption: "Registered customers",
+      icon: "users",
+    },
+    {
+      label: "Total Products",
+      value: summary?.total_products ?? "—",
+      caption: "Catalog products",
+      icon: "layers",
+    },
+    {
+      label: "Net Revenue",
+      value: summary ? formatCurrency(summary.net_sales) : "—",
+      caption: "Paid sales less refunds",
+      icon: "coins",
+    },
+  ];
+
   return (
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4" aria-label="Store summary">
-      {adminSummaryCards.map(({ label, value, change, icon }) => {
+      {cards.map(({ label, value, caption, icon }) => {
         const Icon = icons[icon];
         return (
           <article
@@ -24,14 +56,15 @@ function AdminSummaryCards() {
               </span>
               <div>
                 <p className="text-[13px] font-extrabold text-[#3a2d20]">{label}</p>
-                <p className="mt-1 text-[27px] font-extrabold leading-none text-[#241a11]">{value}</p>
+                <p className="mt-1 text-[27px] font-extrabold leading-none text-[#241a11]">
+                  {isLoading ? "…" : value}
+                </p>
               </div>
             </div>
             <div className="ml-2 self-end pb-5 text-right">
-              <p className="text-[12px] font-extrabold text-[#259c58]">
-                <span aria-hidden="true">↑ </span>{change}
+              <p className="max-w-[100px] text-[10px] leading-relaxed text-[#725f4b]">
+                {caption}
               </p>
-              <p className="mt-1 whitespace-nowrap text-[10px] text-[#725f4b]">vs. last 30 days</p>
             </div>
           </article>
         );

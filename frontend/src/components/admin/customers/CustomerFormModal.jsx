@@ -88,7 +88,7 @@ function CustomerFormModal({ open, customer, onClose, onSave, existingEmails = [
             className="h-[58px] w-[58px] rounded-full object-cover"
           />
           <p className="text-[12px] font-semibold leading-relaxed text-[#604f40]">
-            Customer details are stored locally in this frontend demo.
+            Customer details are saved to the store database.
           </p>
         </div>
 

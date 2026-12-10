@@ -8,6 +8,7 @@ import {
   Mail,
   Package,
   Settings,
+  Star,
   Tag,
   Users,
   X,
@@ -21,8 +22,9 @@ import { Link, useLocation } from "react-router-dom";
 
 const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, to: "/admin/dashboard" },
-  { label: "Orders", icon: ClipboardList, count: "24", to: "/admin/orders" },
+  { label: "Orders", icon: ClipboardList, to: "/admin/orders" },
   { label: "Products", icon: Package, to: "/admin/products" },
+  { label: "Product Reviews", icon: Star, to: "/admin/reviews" },
   { label: "Collections", icon: Layers3, to: "/admin/collections" },
   { label: "Newsletter", icon: Mail, to: "/admin/newsletter" },
   { label: "Customers", icon: Users, to: "/admin/customers" },
@@ -132,17 +134,12 @@ function AdminSidebar({ open, onClose, activeItem = "Dashboard" }) {
         </div>
 
         <nav className="admin-sidebar-scrollbar-hidden mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" aria-label="Admin navigation">
-          {navItems.map(({ label, icon: Icon, count, to }) => {
+          {navItems.map(({ label, icon: Icon, to }) => {
             const active = label === activeItem;
             const content = (
               <>
                 <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
                 <span>{label}</span>
-                {count && (
-                  <span className="ml-auto grid h-7 min-w-7 place-items-center rounded-full bg-[#d9a52b] px-2 text-[12px] font-extrabold text-white">
-                    {count}
-                  </span>
-                )}
               </>
             );
             return to ? (

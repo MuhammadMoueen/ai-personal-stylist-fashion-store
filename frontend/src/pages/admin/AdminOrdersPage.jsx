@@ -164,9 +164,9 @@ function AdminOrdersPage() {
   };
 
   const confirmStatusChange = (orderId, status) => {
-    if (status === "Cancelled") {
-      if (!window.confirm("Cancel this order?")) return;
-    }
+    if (status === "Cancelled" && !window.confirm("Cancel this order?")) return;
+    if (status === "Approved" && !window.confirm("Approve this order?")) return;
+    if (status === "Rejected" && !window.confirm("Reject this order?")) return;
     changeStatus(orderId, status);
   };
 
@@ -287,7 +287,7 @@ function AdminOrdersPage() {
                 aria-label="Filter by order status"
                 className="h-[44px] rounded-[9px] border border-[#eadbc7] bg-white px-3 text-[12px] font-bold text-[#302319]"
               >
-                {["All Status", "Pending", "Processing", "Shipped", "Delivered", "Cancelled"].map((option) => (
+                {["All Status", "Pending", "Approved", "Rejected", "Processing", "Shipped", "Delivered", "Cancelled"].map((option) => (
                   <option key={option}>{option}</option>
                 ))}
               </select>

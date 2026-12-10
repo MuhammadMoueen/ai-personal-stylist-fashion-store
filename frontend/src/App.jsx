@@ -44,6 +44,7 @@ import CheckoutPage from "./pages/checkout/CheckoutPage.jsx";
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage.jsx";
 import AdminOrdersPage from "./pages/admin/AdminOrdersPage.jsx";
 import AdminProductsPage from "./pages/admin/AdminProductsPage.jsx";
+import AdminReviewsPage from "./pages/admin/AdminReviewsPage.jsx";
 import AdminCollectionsPage from "./pages/admin/AdminCollectionsPage.jsx";
 import AdminNewsletterPage from "./pages/admin/AdminNewsletterPage.jsx";
 import AdminCustomersPage from "./pages/admin/AdminCustomersPage.jsx";
@@ -54,6 +55,7 @@ import AdminAnalyticsPage from "./pages/admin/AdminAnalyticsPage.jsx";
 import AdminSettingsPage from "./pages/admin/AdminSettingsPage.jsx";
 import AdminCMSPage from "./pages/admin/AdminCMSPage.jsx";
 import AdminProfilePage from "./pages/admin/AdminProfilePage.jsx";
+import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage.jsx";
 
 function HomePage({ isLoading }) {
   const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
@@ -241,6 +243,7 @@ function App() {
             <Route path="dashboard" element={<AdminDashboardPage />} />
             <Route path="orders" element={<AdminOrdersPage />} />
             <Route path="products" element={<AdminProductsPage />} />
+            <Route path="reviews" element={<AdminReviewsPage />} />
             <Route path="collections" element={<AdminCollectionsPage />} />
             <Route path="newsletter" element={<AdminNewsletterPage />} />
             <Route path="customers" element={<AdminCustomersPage />} />
@@ -293,6 +296,7 @@ function App() {
           </Route>
           <Route path="/signup" element={<Signup />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Routes>
         </div>
       </ShopStateProvider>

@@ -17,6 +17,11 @@ function OrdersSummaryCards({ orders }) {
       icon: "clock",
     },
     {
+      label: "Approved",
+      value: orders.filter((order) => order.status === "Approved").length,
+      icon: "check",
+    },
+    {
       label: "Shipped",
       value: orders.filter((order) => order.status === "Shipped").length,
       icon: "truck",

@@ -7,12 +7,11 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/useAuth.js";
 import popupBackground from "../../assets/images/home/popup/popup-background.webp";
 import {
   continueAsGuest,
-  dismissWelcomePopupForPageSession,
   shouldShowWelcomePopup,
 } from "../../lib/welcomePopupState.js";
 
@@ -23,14 +22,14 @@ const benefits = [
 ];
 
 function WelcomePopup() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
   const [isOpen, setIsOpen] = useState(() =>
-    shouldShowWelcomePopup(isAuthenticated),
+    !isLoading && shouldShowWelcomePopup(isAuthenticated),
   );
   const dialogRef = useRef(null);
 
   const dismissTemporarily = useCallback(() => {
-    dismissWelcomePopupForPageSession();
     setIsOpen(false);
   }, []);
 
@@ -38,6 +37,21 @@ function WelcomePopup() {
     continueAsGuest();
     setIsOpen(false);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setIsOpen(
+        !isLoading &&
+          location.pathname === "/" &&
+          shouldShowWelcomePopup(isAuthenticated),
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, isLoading, location.pathname]);
 
   useEffect(() => {
     if (!isOpen) return undefined;

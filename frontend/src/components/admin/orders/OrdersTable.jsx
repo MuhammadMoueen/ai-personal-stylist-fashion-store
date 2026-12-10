@@ -13,6 +13,8 @@ import {
 
 const statusStyles = {
   Pending: { icon: Clock3, className: "bg-[#f5e9d8] text-[#704316]" },
+  Approved: { icon: CheckCircle2, className: "bg-[#ddf3df] text-[#2c7a43]" },
+  Rejected: { icon: XCircle, className: "bg-[#fde2df] text-[#9b4438]" },
   Processing: { icon: Clock3, className: "bg-[#fff0c9] text-[#8a6519]" },
   Shipped: { icon: Truck, className: "bg-[#e7e8ff] text-[#5556a8]" },
   Delivered: { icon: CheckCircle2, className: "bg-[#ddf3df] text-[#2c7a43]" },
@@ -204,7 +206,7 @@ function OrdersTable({
                       {openMenuId === order.id && (
                         <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-[10px] border border-[#eadbc8] bg-white p-1 shadow-lg">
                           <button type="button" onClick={() => onView(order)} className="block w-full rounded-md px-3 py-2 text-left text-[12px] font-bold hover:bg-[#f7eadb]">View Details</button>
-                          {["Processing", "Shipped", "Delivered"].map((statusName) => (
+                          {["Approved", "Rejected", "Processing", "Shipped", "Delivered"].map((statusName) => (
                             <button
                               key={statusName}
                               type="button"

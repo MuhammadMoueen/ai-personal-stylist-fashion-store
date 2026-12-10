@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BarChart3,
   Box,
@@ -22,7 +22,7 @@ import {
   KeyInsightsCard,
   TopSellingProductsCard,
 } from "../../components/admin/analytics/AnalyticsBottomCards.jsx";
-import { analyticsSummaryCards } from "../../data/adminAnalyticsData.js";
+import { apiRequest } from "../../lib/apiClient.js";
 
 const tabs = [
   "Overview",
@@ -46,6 +46,35 @@ function AdminAnalyticsPage() {
     "Nov 1, 2026 – Nov 30, 2026",
   );
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [overview, setOverview] = useState(null);
+  const [sales, setSales] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      apiRequest("/admin/analytics/overview/", { signal: controller.signal }),
+      apiRequest("/admin/analytics/sales/?range=30d", { signal: controller.signal }),
+      apiRequest("/admin/analytics/products/?range=30d&limit=5", { signal: controller.signal }),
+    ]).then(([overviewData, salesData, productData]) => {
+      if (controller.signal.aborted) return;
+      setOverview(overviewData);
+      setSales(salesData);
+      setProducts(productData.products || []);
+      setLoadError("");
+    }).catch((error) => {
+      if (!controller.signal.aborted) setLoadError(error.message);
+    });
+    return () => controller.abort();
+  }, []);
+
+  const analyticsSummaryCards = [
+    { label: "Net Sales", value: overview ? `Rs. ${Number(overview.net_sales).toLocaleString("en-PK")}` : "—", icon: "cart" },
+    { label: "Total Orders", value: overview ? Number(overview.total_orders).toLocaleString("en-PK") : "—", icon: "bag" },
+    { label: "Total Customers", value: overview ? Number(overview.total_customers).toLocaleString("en-PK") : "—", icon: "users" },
+    { label: "AI Stylist Uses", value: "Available in AI history", icon: "sparkles" },
+  ];
 
   return (
     <div className="grid h-screen w-full grid-cols-1 overflow-hidden bg-[#f9f3eb] text-[#241a11] lg:grid-cols-[var(--admin-sidebar-width,224px)_minmax(0,1fr)]">
@@ -64,11 +93,16 @@ function AdminAnalyticsPage() {
         />
 
         <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-7" style={{ zoom: "var(--admin-content-zoom, 1)" }}>
+          {loadError && (
+            <p role="alert" className="mb-4 rounded-[10px] border border-[#dfb3a6] bg-[#f8e8df] px-4 py-3 text-[12px] font-bold text-[#8a3d2e]">
+              Analytics could not be loaded: {loadError}
+            </p>
+          )}
           <section
             className="grid grid-cols-2 gap-3 xl:grid-cols-4"
             aria-label="Analytics summary"
           >
-            {analyticsSummaryCards.map(({ label, value, growth, icon }) => {
+            {analyticsSummaryCards.map(({ label, value, icon }) => {
               const Icon = summaryIcons[icon];
               return (
                 <article
@@ -84,9 +118,6 @@ function AdminAnalyticsPage() {
                     </p>
                     <p className="mt-1 flex flex-wrap items-end gap-2 text-[20px] font-extrabold leading-none text-[#241a11] sm:text-[22px]">
                       {value}
-                      <span className="pb-[2px] text-[10px] text-[#279c58]">
-                        ↑ {growth}
-                      </span>
                     </p>
                   </div>
                 </article>
@@ -157,6 +188,7 @@ function AdminAnalyticsPage() {
             <>
               <section className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(520px,1.5fr)_minmax(350px,.78fr)]">
                 <SalesOverviewChart
+                  sales={sales}
                   dateRange={dateRange}
                   rangeOpen={rangeOpen}
                   onToggleRange={() => setRangeOpen((open) => !open)}
@@ -165,12 +197,12 @@ function AdminAnalyticsPage() {
                     setRangeOpen(false);
                   }}
                 />
-                <OrdersStatusChart />
+                <OrdersStatusChart overview={overview} />
               </section>
 
               <section className="mt-4 grid min-w-0 gap-4 lg:grid-cols-3">
-                <TopSellingProductsCard />
-                <CustomersGrowthCard />
+                <TopSellingProductsCard products={products} />
+                <CustomersGrowthCard totalCustomers={overview?.total_customers || 0} />
                 <AIStylistPerformanceCard />
               </section>
 
@@ -179,6 +211,7 @@ function AdminAnalyticsPage() {
           ) : activeTab === "Sales Analytics" ? (
             <section className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(520px,1.5fr)_minmax(350px,.78fr)]">
               <SalesOverviewChart
+                sales={sales}
                 dateRange={dateRange}
                 rangeOpen={rangeOpen}
                 onToggleRange={() => setRangeOpen((open) => !open)}
@@ -187,15 +220,14 @@ function AdminAnalyticsPage() {
                   setRangeOpen(false);
                 }}
               />
-              <OrdersStatusChart />
+              <OrdersStatusChart overview={overview} />
             </section>
           ) : activeTab === "Customer Analytics" ? (
             <section className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,.8fr)_minmax(520px,1.2fr)]">
-              <CustomersGrowthCard />
+              <CustomersGrowthCard totalCustomers={overview?.total_customers || 0} />
               <section className="grid min-h-[230px] content-center rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-5">
                 <p className="text-[11px] font-extrabold text-[#604f40]">Customer Summary</p>
-                <p className="mt-2 text-[28px] font-extrabold text-[#241a11]">3,842 customers</p>
-                <p className="mt-2 text-[12px] font-bold text-[#279c58]">↑ 18.4% growth for the demo period</p>
+                <p className="mt-2 text-[28px] font-extrabold text-[#241a11]">{Number(overview?.total_customers || 0).toLocaleString("en-PK")} customers</p>
               </section>
             </section>
           ) : activeTab === "AI Stylist Analytics" ? (
@@ -203,13 +235,11 @@ function AdminAnalyticsPage() {
               <AIStylistPerformanceCard />
               <section className="grid min-h-[230px] content-center rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-5">
                 <p className="text-[11px] font-extrabold text-[#604f40]">AI Stylist Usage</p>
-                <p className="mt-2 text-[28px] font-extrabold text-[#241a11]">8,712 recommendations</p>
-                <p className="mt-2 text-[12px] font-bold text-[#279c58]">96.4% recommendation accuracy</p>
+                <p className="mt-2 text-[28px] font-extrabold text-[#241a11]">No unsupported accuracy estimate</p>
               </section>
             </section>
           ) : (
             <section className="mt-4 max-w-[520px]">
-              <TopSellingProductsCard />
             </section>
           )}
         </div>

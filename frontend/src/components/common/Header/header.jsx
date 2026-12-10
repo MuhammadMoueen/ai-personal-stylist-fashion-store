@@ -22,7 +22,7 @@ const navLinkClass =
 
 function Header({ activePage = "home" }) {
   const { cartCount, wishlistCount } = useShopState();
-  const { isAuthenticated, signOut } = useAuth();
+  const { isAuthenticated, isLoading: isAuthLoading, signOut } = useAuth();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -32,6 +32,18 @@ function Header({ activePage = "home" }) {
   const [logoutError, setLogoutError] = useState("");
   const profileMenuRef = useRef(null);
   const mobileProfileMenuRef = useRef(null);
+
+  const handleProfileClick = () => {
+    if (isAuthLoading) return;
+    setShopOpen(false);
+    setStylistOpen(false);
+    if (!isAuthenticated) {
+      setProfileOpen(false);
+      navigate("/signup");
+      return;
+    }
+    setProfileOpen((open) => !open);
+  };
 
   useEffect(() => {
     if (!profileOpen) return undefined;
@@ -270,14 +282,11 @@ function Header({ activePage = "home" }) {
           <div ref={profileMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => {
-                setProfileOpen((open) => !open);
-                setShopOpen(false);
-                setStylistOpen(false);
-              }}
-              aria-label="My Account"
-              aria-expanded={profileOpen}
-              aria-haspopup="menu"
+              onClick={handleProfileClick}
+              aria-label={isAuthenticated ? "My Account" : "Sign up"}
+              aria-expanded={isAuthenticated ? profileOpen : undefined}
+              aria-haspopup={isAuthenticated ? "menu" : undefined}
+              disabled={isAuthLoading}
               className="grid h-10 w-10 place-items-center rounded-full text-[#21170f] transition-colors duration-200 hover:bg-transparent hover:text-[#a66b24]"
             >
               <UserRound size={25} strokeWidth={1.8} />
@@ -293,33 +302,37 @@ function Header({ activePage = "home" }) {
                     {logoutError}
                   </p>
                 )}
-                <Link
-                  to="/profile"
-                  onClick={() => setProfileOpen(false)}
-                  role="menuitem"
-                  className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] transition-colors hover:bg-[#f6eadb] hover:text-[#704316]"
-                >
-                  <UserRound size={18} aria-hidden="true" />
-                  My Profile
-                </Link>
-                <Link
-                  to="/settings"
-                  onClick={() => setProfileOpen(false)}
-                  role="menuitem"
-                  className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] transition-colors hover:bg-[#f6eadb] hover:text-[#704316]"
-                >
-                  <Settings size={18} aria-hidden="true" />
-                  Settings
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  role="menuitem"
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-[#8a3d2e] transition-colors hover:bg-[#f8e8df] hover:text-[#8a3d2e]"
-                >
-                  <LogOut size={18} aria-hidden="true" />
-                  Logout
-                </button>
+                {isAuthenticated ? (
+                  <>
+                    <Link
+                      to="/profile"
+                      onClick={() => setProfileOpen(false)}
+                      role="menuitem"
+                      className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] transition-colors hover:bg-[#f6eadb] hover:text-[#704316]"
+                    >
+                      <UserRound size={18} aria-hidden="true" />
+                      My Profile
+                    </Link>
+                    <Link
+                      to="/settings"
+                      onClick={() => setProfileOpen(false)}
+                      role="menuitem"
+                      className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] transition-colors hover:bg-[#f6eadb] hover:text-[#704316]"
+                    >
+                      <Settings size={18} aria-hidden="true" />
+                      Settings
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      role="menuitem"
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-[#8a3d2e] transition-colors hover:bg-[#f8e8df] hover:text-[#8a3d2e]"
+                    >
+                      <LogOut size={18} aria-hidden="true" />
+                      Logout
+                    </button>
+                  </>
+                ) : null}
               </div>
             )}
           </div>
@@ -329,15 +342,12 @@ function Header({ activePage = "home" }) {
         <div ref={mobileProfileMenuRef} className="relative flex items-center gap-1 xl:hidden">
           <button
             type="button"
-            onClick={() => {
-              setProfileOpen((open) => !open);
-              setShopOpen(false);
-              setStylistOpen(false);
-            }}
+            onClick={handleProfileClick}
             className="grid h-10 w-10 place-items-center rounded-lg text-[#21170f] transition-colors hover:bg-transparent hover:text-[#a66b24]"
-            aria-label="My Account"
-            aria-haspopup="menu"
-            aria-expanded={profileOpen}
+            aria-label={isAuthenticated ? "My Account" : "Sign up"}
+            aria-haspopup={isAuthenticated ? "menu" : undefined}
+            aria-expanded={isAuthenticated ? profileOpen : undefined}
+            disabled={isAuthLoading}
           >
             <UserRound size={23} />
           </button>
@@ -362,33 +372,37 @@ function Header({ activePage = "home" }) {
                   {logoutError}
                 </p>
               )}
-              <Link
-                to="/profile"
-                role="menuitem"
-                onClick={() => setProfileOpen(false)}
-                className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] hover:bg-[#f6eadb] hover:text-[#704316]"
-              >
-                <UserRound size={18} aria-hidden="true" />
-                My Profile
-              </Link>
-              <Link
-                to="/settings"
-                role="menuitem"
-                onClick={() => setProfileOpen(false)}
-                className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] hover:bg-[#f6eadb] hover:text-[#704316]"
-              >
-                <Settings size={18} aria-hidden="true" />
-                Settings
-              </Link>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleLogout}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-[#8a3d2e] hover:bg-[#f8e8df] hover:text-[#8a3d2e]"
-              >
-                <LogOut size={18} aria-hidden="true" />
-                Logout
-              </button>
+              {isAuthenticated ? (
+                <>
+                  <Link
+                    to="/profile"
+                    role="menuitem"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] hover:bg-[#f6eadb] hover:text-[#704316]"
+                  >
+                    <UserRound size={18} aria-hidden="true" />
+                    My Profile
+                  </Link>
+                  <Link
+                    to="/settings"
+                    role="menuitem"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#21170f] hover:bg-[#f6eadb] hover:text-[#704316]"
+                  >
+                    <Settings size={18} aria-hidden="true" />
+                    Settings
+                  </Link>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-[#8a3d2e] hover:bg-[#f8e8df] hover:text-[#8a3d2e]"
+                  >
+                    <LogOut size={18} aria-hidden="true" />
+                    Logout
+                  </button>
+                </>
+              ) : null}
             </div>
           )}
         </div>

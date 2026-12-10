@@ -1,15 +1,11 @@
 import {
-  Heart,
   Package,
   Sparkles,
-  Target,
   TrendingUp,
   UserPlus,
   Users,
 } from "lucide-react";
-import { topSellingProducts } from "../../../data/adminAnalyticsData.js";
-
-export function TopSellingProductsCard() {
+export function TopSellingProductsCard({ products = [] }) {
   return (
     <article className="min-w-0 rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-4 shadow-[0_3px_10px_rgba(73,45,20,.035)]">
       <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-[#302319]">
@@ -17,13 +13,15 @@ export function TopSellingProductsCard() {
         Top Selling Products
       </h2>
       <div className="mt-3 grid gap-2.5">
-        {topSellingProducts.map((product) => (
+        {products.length === 0 ? (
+          <p className="text-[11px] font-bold text-[#604f40]">No paid product sales in this period.</p>
+        ) : products.map((product) => (
           <div
-            key={product.name}
+            key={product.product_id || product.name}
             className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-2"
           >
             <img
-              src={product.image}
+              src={product.image || ""}
               alt={product.name}
               className="h-[48px] w-[48px] rounded-[8px] bg-[#f4eadc] object-contain"
             />
@@ -31,9 +29,11 @@ export function TopSellingProductsCard() {
               <p className="truncate text-[11px] font-extrabold text-[#302319]">
                 {product.name}
               </p>
-              <p className="mt-0.5 text-[10px] text-[#604f40]">{product.sold} sold</p>
+              <p className="mt-0.5 text-[10px] text-[#604f40]">              {product.quantity_sold || 0} sold</p>
             </div>
-            <p className="text-[11px] font-extrabold text-[#302319]">{product.price}</p>
+            <p className="text-[11px] font-extrabold text-[#302319]">
+              {product.revenue ? `Rs. ${Number(product.revenue).toLocaleString("en-PK")}` : ""}
+            </p>
           </div>
         ))}
       </div>
@@ -41,8 +41,7 @@ export function TopSellingProductsCard() {
   );
 }
 
-export function CustomersGrowthCard() {
-  const bars = ["h-[38px]", "h-[48px]", "h-[58px]", "h-[66px]", "h-[76px]", "h-[92px]"];
+export function CustomersGrowthCard({ totalCustomers = 0 }) {
 
   return (
     <article className="min-w-0 rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-4 shadow-[0_3px_10px_rgba(73,45,20,.035)]">
@@ -51,22 +50,9 @@ export function CustomersGrowthCard() {
         Customers Growth
       </h2>
       <div className="mt-3 flex items-end gap-2">
-        <p className="text-[26px] font-extrabold leading-none text-[#241a11]">3,842</p>
-        <p className="pb-0.5 text-[11px] font-extrabold text-[#279c58]">↑ +18.4%</p>
-      </div>
-      <div className="mt-5 flex h-[100px] items-end justify-between gap-2">
-        {bars.map((heightClass, index) => (
-          <div key={["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"][index]} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
-            <span
-              className={`${heightClass} w-full max-w-[34px] rounded-t-[6px] ${
-                index === bars.length - 1 ? "bg-[#704316]" : "bg-[#e6c58f]"
-              }`}
-            />
-            <span className="text-[10px] font-bold text-[#604f40]">
-              {["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"][index]}
-            </span>
-          </div>
-        ))}
+        <p className="text-[26px] font-extrabold leading-none text-[#241a11]">
+          {Number(totalCustomers).toLocaleString("en-PK")}
+        </p>
       </div>
     </article>
   );
@@ -74,10 +60,8 @@ export function CustomersGrowthCard() {
 
 export function AIStylistPerformanceCard() {
   const rows = [
-    { label: "Total Style Requests", value: "8,942", growth: "+21.6%", icon: UserPlus },
-    { label: "Recommendations Generated", value: "8,712", growth: "+22.9%", icon: Sparkles },
-    { label: "Recommendation Accuracy", value: "96.4%", growth: "+2.6%", icon: Target },
-    { label: "Customer Satisfaction", value: "4.8 / 5", growth: "+1.8%", icon: Heart },
+    { label: "Recommendation history", value: "Authenticated records", icon: UserPlus },
+    { label: "Live provider", value: "Configuration-dependent", icon: Sparkles },
   ];
 
   return (
@@ -87,7 +71,7 @@ export function AIStylistPerformanceCard() {
         AI Stylist Performance
       </h2>
       <div className="mt-3 grid gap-2.5">
-        {rows.map(({ label, value, growth, icon: Icon }) => (
+        {rows.map(({ label, value, icon: Icon }) => (
           <div key={label} className="grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-2">
             <span className="grid h-[34px] w-[34px] place-items-center rounded-full bg-[#fff0d6] text-[#704316]">
               <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
@@ -95,7 +79,6 @@ export function AIStylistPerformanceCard() {
             <p className="text-[11px] font-extrabold text-[#302319]">{label}</p>
             <div className="text-right">
               <p className="text-[12px] font-extrabold text-[#302319]">{value}</p>
-              <p className="mt-0.5 text-[9px] font-extrabold text-[#279c58]">↑ {growth}</p>
             </div>
           </div>
         ))}
@@ -106,10 +89,10 @@ export function AIStylistPerformanceCard() {
 
 export function KeyInsightsCard() {
   const insights = [
-    { icon: TrendingUp, text: "Sales increased by 18.6% this month." },
-    { icon: Users, text: "New customers grew by 18.4% (286 new)." },
-    { icon: Sparkles, text: "AI stylist usage increased by 22.9%." },
-    { icon: Package, text: "Classic Blazer Jacket is the top-selling product." },
+    { icon: TrendingUp, text: "Analytics values come from paid and recorded orders." },
+    { icon: Users, text: "Customer totals reflect active customer accounts." },
+    { icon: Sparkles, text: "AI metrics are not generated from unsupported estimates." },
+    { icon: Package, text: "Top products reflect actual paid order line items." },
   ];
 
   return (

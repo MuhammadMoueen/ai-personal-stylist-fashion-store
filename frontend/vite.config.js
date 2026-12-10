@@ -8,22 +8,26 @@ export default defineConfig(({ command, mode }) => {
   const apiBaseUrl = VITE_API_BASE_URL?.trim();
 
   if (command === "build") {
-    if (!apiBaseUrl || !URL.canParse(apiBaseUrl)) {
-      throw new Error(
-        "VITE_API_BASE_URL must be an absolute URL when building the frontend.",
-      );
-    }
+    if (apiBaseUrl) {
+      if (!URL.canParse(apiBaseUrl)) {
+        throw new Error("VITE_API_BASE_URL must be an absolute URL.");
+      }
 
-    const apiUrl = new URL(apiBaseUrl);
-    if (
-      apiUrl.protocol !== "https:" ||
-      !apiUrl.pathname.replace(/\/+$/, "").endsWith("/api/v1") ||
-      apiUrl.username ||
-      apiUrl.password
-    ) {
-      throw new Error(
-        "Production VITE_API_BASE_URL must use HTTPS, end in /api/v1, and contain no credentials.",
-      );
+      const apiUrl = new URL(apiBaseUrl);
+      const isLocalApi =
+        apiUrl.hostname === "localhost" ||
+        apiUrl.hostname === "127.0.0.1" ||
+        apiUrl.hostname === "[::1]";
+      if (
+        (!isLocalApi && apiUrl.protocol !== "https:") ||
+        !apiUrl.pathname.replace(/\/+$/, "").endsWith("/api/v1") ||
+        apiUrl.username ||
+        apiUrl.password
+      ) {
+        throw new Error(
+          "VITE_API_BASE_URL must end in /api/v1 and must not contain credentials; remote APIs must use HTTPS.",
+        );
+      }
     }
   }
 

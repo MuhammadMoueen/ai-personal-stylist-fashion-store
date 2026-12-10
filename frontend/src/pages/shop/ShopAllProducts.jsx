@@ -115,13 +115,69 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
   const { user } = useAuth();
   const [notification, setNotification] = useState("");
   const notificationTimer = useRef(null);
+  const availableMaxPrice = useMemo(
+    () =>
+      Math.max(
+        MAX_PRICE,
+        Math.ceil(
+          Math.max(...products.map((product) => product.price), MAX_PRICE) /
+            PRICE_STEP,
+        ) * PRICE_STEP,
+      ),
+    [products],
+  );
+  const effectiveMaxPrice = maxPrice ?? availableMaxPrice;
 
   useEffect(() => {
     const controller = new AbortController();
     const loadProducts = async () => {
       try {
+        const params = new URLSearchParams();
+        if (searchValue.trim()) params.set("search", searchValue.trim());
+        if (minPrice > MIN_PRICE) params.set("min_price", String(minPrice));
+        if (effectiveMaxPrice < availableMaxPrice) {
+          params.set("max_price", String(effectiveMaxPrice));
+        }
+        if (selectedCategories.length === 1) {
+          params.set("category", selectedCategories[0]);
+        } else if (
+          activeCategory !== "All" &&
+          ["Men", "Women", "Men's T-Shirts", "Women's Shirts", "Accessories"].includes(activeCategory)
+        ) {
+          if (activeCategory === "Men" || activeCategory === "Women") {
+            params.set("gender", activeCategory);
+          } else if (
+            activeCategory === "Men's T-Shirts" ||
+            activeCategory === "Women's Shirts"
+          ) {
+            params.set("category", activeCategory);
+          } else {
+            params.set("category", activeCategory);
+          }
+        } else if (
+          activeCategory !== "All" &&
+          ["Casual", "Formal", "New Arrivals"].includes(activeCategory) === false &&
+          ["Tops", "Bottoms", "Outerwear", "Ethnic", "Footwear", "Accessories"].includes(activeCategory)
+        ) {
+          params.set("department", activeCategory);
+        } else if (
+          activeCategory !== "All" &&
+          ["Casual", "Formal", "New Arrivals"].includes(activeCategory) === false
+        ) {
+          params.set("category", activeCategory);
+        }
+        if (selectedGenders.length === 1) {
+          params.set("gender", selectedGenders[0]);
+        }
+        if (selectedSizes.length === 1) params.set("size", selectedSizes[0]);
+        if (selectedColors.length === 1) params.set("color", selectedColors[0]);
+        if (sortOrder === "price-low") params.set("ordering", "regular_price");
+        if (sortOrder === "price-high") params.set("ordering", "-regular_price");
+        if (sortOrder === "popular") params.set("ordering", "-featured_position");
+        if (sortOrder === "newest") params.set("ordering", "-created_at");
+        const query = params.toString();
         const catalogProducts = await fetchAllCatalogProducts(
-          "/products/",
+          `/products/${query ? `?${query}` : ""}`,
           controller.signal,
         );
         if (!controller.signal.aborted) {
@@ -139,7 +195,18 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
 
     void loadProducts();
     return () => controller.abort();
-  }, []);
+  }, [
+    activeCategory,
+    effectiveMaxPrice,
+    minPrice,
+    availableMaxPrice,
+    searchValue,
+    selectedCategories,
+    selectedColors,
+    selectedGenders,
+    selectedSizes,
+    sortOrder,
+  ]);
 
   const categories = useMemo(() => {
     const departments = [
@@ -154,7 +221,22 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
       "All",
       ...(products.some((product) => product.gender.includes("Men")) ? ["Men"] : []),
       ...(products.some((product) => product.gender.includes("Women")) ? ["Women"] : []),
+      ...(products.some((product) =>
+        product.gender.includes("Men") &&
+        (
+          product.category === "Shirts" ||
+          /shirt|polo|t-shirt/i.test(product.name)
+        )
+      ) ? ["Men's T-Shirts"] : []),
+      ...(products.some((product) =>
+        product.gender.includes("Women") &&
+        (
+          product.category === "Shirts" ||
+          /shirt/i.test(product.name)
+        )
+      ) ? ["Women's Shirts"] : []),
       ...departments,
+      ...(products.some((product) => product.category === "Accessories") ? ["Accessories"] : []),
       ...(availableTags.has("casual") ? ["Casual"] : []),
       ...(availableTags.has("formal") ? ["Formal"] : []),
       ...(products.some((product) => product.isNewArrival) ? ["New Arrivals"] : []),
@@ -180,20 +262,6 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
     () => [...new Set(products.flatMap((product) => product.sizes))].sort(),
     [products],
   );
-  const availableMaxPrice = useMemo(
-    () =>
-      Math.max(
-        MAX_PRICE,
-        Math.ceil(
-          Math.max(...products.map((product) => product.price), MAX_PRICE) /
-            PRICE_STEP,
-        ) * PRICE_STEP,
-      ),
-    [products],
-  );
-
-  const effectiveMaxPrice = maxPrice ?? availableMaxPrice;
-
   useEffect(
     () => () => window.clearTimeout(notificationTimer.current),
     [],
@@ -238,6 +306,30 @@ function ShopAllProducts({ initialSearch = "", initialCategory = "All" }) {
       if (activeCategory === "All") return true;
       if (activeCategory === "Men" || activeCategory === "Women") {
         return product.gender.includes(activeCategory);
+      }
+      if (activeCategory === "Men's T-Shirts") {
+        return (
+          product.gender.includes("Men") &&
+          (
+            product.category === "Shirts" ||
+            /shirt|polo|t-shirt/i.test(product.name)
+          )
+        );
+      }
+      if (activeCategory === "Women's Shirts") {
+        return (
+          product.gender.includes("Women") &&
+          (
+            product.category === "Shirts" ||
+            /shirt/i.test(product.name)
+          )
+        );
+      }
+      if (activeCategory === "Accessories") {
+        return (
+          product.category === "Accessories" ||
+          product.department === "Accessories"
+        );
       }
       if (activeCategory === "New Arrivals") return product.isNewArrival;
       if (activeCategory === "Casual" || activeCategory === "Formal") {
