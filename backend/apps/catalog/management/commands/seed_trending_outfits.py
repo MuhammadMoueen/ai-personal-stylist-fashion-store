@@ -159,8 +159,21 @@ class Command(BaseCommand):
                     "stock_quantity": len(SIZES) * 5,
                     "is_featured": False,
                     "status": Product.Status.ACTIVE,
+                    "storefront_data": {
+                        "department": "Tops",
+                        "gender": ["Women"],
+                        "tags": ["casual"],
+                        "is_new_arrival": False,
+                    },
                 },
             )
+            storefront_data = dict(product.storefront_data or {})
+            storefront_data.setdefault("department", "Tops")
+            storefront_data.setdefault("gender", ["Women"])
+            storefront_data.setdefault("tags", ["casual"])
+            if product.storefront_data != storefront_data:
+                product.storefront_data = storefront_data
+                product.save(update_fields=["storefront_data"])
             product.collections.add(collection)
             if created:
                 created_count += 1

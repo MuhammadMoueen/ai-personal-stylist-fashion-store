@@ -19,7 +19,11 @@ from .models import (
     NewsletterSubscription,
     ProductReview,
 )
-from .services import calculate_coupon_discount, create_notification
+from .services import (
+    calculate_coupon_discount,
+    create_notification,
+    create_staff_notification,
+)
 
 
 class EngagementAPITests(APITestCase):
@@ -85,10 +89,43 @@ class EngagementAPITests(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data["status"], ProductReview.Status.PENDING)
         self.assertFalse(response.data["verified_purchase"])
+        self.assertNotIn("user", response.data)
+        self.assertNotIn("customer_email", response.data)
+        self.assertEqual(response.data["customer_name"], "Customer")
         review_id = response.data["id"]
+        admin_notification = Notification.objects.get(
+            recipient=self.admin,
+            related_review_id=review_id,
+        )
+        self.assertEqual(admin_notification.title, "New Product Review")
+        self.assertIn("5-star", admin_notification.message)
+        self.assertEqual(
+            admin_notification.action_url,
+            f"/admin/reviews?review={review_id}",
+        )
+        duplicate = self.client.post(
+            "/api/v1/reviews/",
+            {
+                "product": self.product.id,
+                "rating": 4,
+                "text": "A duplicate review.",
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
 
         self.assertEqual(self.client.get("/api/v1/reviews/").data["count"], 0)
         self.client.force_authenticate(self.admin)
+        admin_reviews = self.client.get(
+            "/api/v1/reviews/",
+            {"search": "Great", "rating": 5},
+        )
+        self.assertEqual(admin_reviews.status_code, 200)
+        self.assertEqual(admin_reviews.data["results"][0]["product_name"], "Cotton Shirt")
+        self.assertEqual(
+            admin_reviews.data["results"][0]["customer_email"],
+            self.customer.email,
+        )
         approved = self.client.post(f"/api/v1/reviews/{review_id}/approve/")
         self.assertEqual(approved.status_code, 200)
 
@@ -99,6 +136,81 @@ class EngagementAPITests(APITestCase):
         )
         self.assertEqual(summary.data["average_rating"], 5.0)
         self.assertEqual(summary.data["approved_review_count"], 1)
+        catalog_product = self.client.get(
+            "/api/v1/products/",
+            {"search": "Cotton Shirt"},
+        ).data["results"][0]
+        self.assertEqual(catalog_product["average_rating"], 5.0)
+        self.assertEqual(catalog_product["review_count"], 1)
+
+    def test_staff_deletion_preserves_review_notification_and_recalculates_rating(self):
+        review = ProductReview.objects.create(
+            product=self.product,
+            user=self.customer,
+            rating=4,
+            text="A review to remove.",
+            status=ProductReview.Status.APPROVED,
+        )
+        notification = Notification.objects.get(
+            recipient=self.admin,
+            related_review=review,
+        )
+
+        self.client.force_authenticate(self.admin)
+        response = self.client.delete(f"/api/v1/reviews/{review.id}/")
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(ProductReview.objects.filter(pk=review.id).exists())
+        notification.refresh_from_db()
+        self.assertIsNone(notification.related_review)
+        self.assertTrue(notification.is_read)
+        self.assertEqual(notification.action_url, "/admin/reviews")
+        summary = self.client.get(
+            f"/api/v1/products/{self.product.slug}/rating-summary/"
+        )
+        self.assertEqual(summary.data["average_rating"], 0)
+        self.assertEqual(summary.data["approved_review_count"], 0)
+
+    def test_new_customer_registration_creates_staff_notification(self):
+        User.objects.create_user(
+            username="registered-customer@example.com",
+            email="registered-customer@example.com",
+        )
+
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.admin,
+                title="New Customer Registration",
+            ).exists()
+        )
+
+    def test_low_stock_transition_creates_staff_notification(self):
+        self.product.stock_quantity = 11
+        self.product.save(update_fields=["stock_quantity"])
+        self.product.stock_quantity = 10
+        self.product.save(update_fields=["stock_quantity"])
+
+        notification = Notification.objects.get(
+            recipient=self.admin,
+            title="Low Product Stock",
+            related_product=self.product,
+        )
+        self.assertIn("10 item(s)", notification.message)
+
+    def test_staff_notifications_are_not_visible_to_customers(self):
+        create_staff_notification(
+            Notification.Type.REVIEW,
+            "New Product Review",
+            "A review needs moderation.",
+            related_product=self.product,
+            action_url="/admin/reviews",
+        )
+
+        self.assertEqual(self.client.get("/api/v1/notifications/").data["count"], 0)
+        self.client.force_authenticate(self.admin)
+        notifications = self.client.get("/api/v1/notifications/")
+        self.assertEqual(notifications.data["count"], 1)
+        self.assertEqual(notifications.data["results"][0]["action_url"], "/admin/reviews")
 
     def test_customer_cannot_edit_another_customers_review(self):
         review = ProductReview.objects.create(
@@ -162,6 +274,13 @@ class EngagementAPITests(APITestCase):
             format="json",
         )
         self.assertEqual(checkout.status_code, 201)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.admin,
+                title="New Order Received",
+                related_order_id=checkout.data["id"],
+            ).exists()
+        )
         self.assertEqual(checkout.data["coupon_code"], coupon.code)
         self.assertEqual(checkout.data["discount_amount"], "10.00")
         coupon.refresh_from_db()
@@ -172,6 +291,13 @@ class EngagementAPITests(APITestCase):
             f"/api/v1/orders/{checkout.data['order_number']}/"
         )
         self.assertEqual(cancelled.status_code, 200)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.admin,
+                title="Order Status Changed",
+                related_order_id=checkout.data["id"],
+            ).exists()
+        )
         coupon.refresh_from_db()
         self.assertEqual(coupon.total_usage_count, 0)
         self.assertFalse(CouponUsage.objects.exists())
@@ -207,6 +333,11 @@ class EngagementAPITests(APITestCase):
         self.assertEqual(read.status_code, 200)
         self.assertTrue(read.data["is_read"])
         self.assertIsNotNone(read.data["read_at"])
+        deleted = self.client.delete(
+            f"/api/v1/notifications/{own_notification.id}/"
+        )
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(Notification.objects.filter(pk=own_notification.id).exists())
 
     def test_failed_payment_releases_coupon_usage(self):
         coupon = self.create_coupon()
@@ -230,6 +361,13 @@ class EngagementAPITests(APITestCase):
         payment = Payment.objects.get(order__order_number=checkout.data["order_number"])
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=["status", "updated_at"])
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.admin,
+                title="Payment Processing Failed",
+                related_order_id=checkout.data["id"],
+            ).exists()
+        )
 
         coupon.refresh_from_db()
         self.assertEqual(coupon.total_usage_count, 0)
@@ -339,6 +477,12 @@ class NewsletterAPITests(APITestCase):
         )
         self.assertEqual(response.status_code, 201, response.data)
         self.assertNotIn("email", response.data)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.admin,
+                title="New Newsletter Subscriber",
+            ).exists()
+        )
         subscription = NewsletterSubscription.objects.get()
         self.assertEqual(subscription.email, "style@example.com")
 

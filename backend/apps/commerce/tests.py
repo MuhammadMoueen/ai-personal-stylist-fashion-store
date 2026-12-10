@@ -448,3 +448,96 @@ class CommerceAPITests(APITestCase):
         orders = self.client.get("/api/v1/admin/orders/?page_size=100")
         self.assertEqual(orders.status_code, 200)
         self.assertEqual(orders.data["results"][0]["order_number"], order.order_number)
+
+    def test_admin_customer_crud_persists(self):
+        self.client.force_authenticate(self.admin)
+        created = self.client.post(
+            "/api/v1/admin/customers/",
+            {
+                "full_name": "Persistent Customer",
+                "email": "persistent@example.com",
+                "phone": "+92 300 9999999",
+                "is_active": True,
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        customer_id = created.data["id"]
+
+        updated = self.client.patch(
+            f"/api/v1/admin/customers/{customer_id}/",
+            {
+                "full_name": "Updated Customer",
+                "phone": "+92 300 1111111",
+                "is_active": False,
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.data["full_name"], "Updated Customer")
+        self.assertFalse(updated.data["is_active"])
+
+        deleted = self.client.delete(f"/api/v1/admin/customers/{customer_id}/")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=customer_id).exists())
+
+    def test_pending_order_can_be_approved_or_rejected(self):
+        self.client.force_authenticate(self.admin)
+        approved = Order.objects.create(
+            user=self.customer,
+            full_name="Approved Customer",
+            email="approved@example.com",
+            phone="+92",
+            shipping_address="Address",
+            city="Lahore",
+            province="Punjab",
+            postal_code="54000",
+        )
+        approved_response = self.client.patch(
+            f"/api/v1/admin/orders/{approved.id}/status/",
+            {"status": "Approved"},
+            format="json",
+        )
+        self.assertEqual(approved_response.status_code, 200)
+        approved.refresh_from_db()
+        self.assertEqual(approved.status, "Approved")
+
+        rejected = Order.objects.create(
+            user=self.customer,
+            full_name="Rejected Customer",
+            email="rejected@example.com",
+            phone="+92",
+            shipping_address="Address",
+            city="Lahore",
+            province="Punjab",
+            postal_code="54000",
+        )
+        rejected_response = self.client.patch(
+            f"/api/v1/admin/orders/{rejected.id}/status/",
+            {"status": "Rejected"},
+            format="json",
+        )
+        self.assertEqual(rejected_response.status_code, 200)
+        rejected.refresh_from_db()
+        self.assertEqual(rejected.status, "Rejected")
+
+    def test_invalid_order_status_transition_is_rejected(self):
+        self.client.force_authenticate(self.admin)
+        order = Order.objects.create(
+            user=self.customer,
+            full_name="Test Customer",
+            email="customer@example.com",
+            phone="+92",
+            shipping_address="Address",
+            city="Lahore",
+            province="Punjab",
+            postal_code="54000",
+        )
+        order.status = Order.Status.DELIVERED
+        order.save(update_fields=["status"])
+        response = self.client.patch(
+            f"/api/v1/admin/orders/{order.id}/status/",
+            {"status": "Rejected"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)

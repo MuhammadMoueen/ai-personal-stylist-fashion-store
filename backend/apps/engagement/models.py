@@ -243,6 +243,14 @@ class Notification(models.Model):
         blank=True,
         null=True,
     )
+    related_review = models.ForeignKey(
+        ProductReview,
+        on_delete=models.SET_NULL,
+        related_name="notifications",
+        blank=True,
+        null=True,
+    )
+    action_url = models.CharField(max_length=255, blank=True)
     dedupe_key = models.CharField(max_length=255, blank=True)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

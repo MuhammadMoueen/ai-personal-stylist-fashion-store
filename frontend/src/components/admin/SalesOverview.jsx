@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, ChevronDown } from "lucide-react";
 import { apiRequest } from "../../lib/apiClient.js";
+import {
+  formatFixedNumber,
+  parseOptionalNumber,
+} from "../../lib/numberFormat.js";
 
 const ranges = [
   { label: "Last 30 Days", value: "30d" },
@@ -16,9 +20,11 @@ function formatCurrency(value) {
 }
 
 function formatAxisValue(value) {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
-  if (value >= 1000) return `${Math.round(value / 1000)}K`;
-  return Math.round(value).toString();
+  const parsed = parseOptionalNumber(value);
+  if (parsed === null) return "0";
+  if (parsed >= 1000000) return `${formatFixedNumber(parsed / 1000000, 1)}M`;
+  if (parsed >= 1000) return `${Math.round(parsed / 1000)}K`;
+  return Math.round(parsed).toString();
 }
 
 function SalesOverview() {
@@ -99,6 +105,7 @@ function SalesOverview() {
     : `${left},${bottom} ${right},${bottom}`;
   const area = `${left},${bottom} ${points} ${right},${bottom}`;
   const revenueChange = sales?.previous_period?.revenue_change_percent;
+  const parsedRevenueChange = parseOptionalNumber(revenueChange);
 
   return (
     <article className="min-w-0 rounded-[16px] border border-[#eee5d7] bg-[#fffaf4] p-5 shadow-[0_3px_10px_rgba(73,45,20,.035)]">
@@ -154,18 +161,19 @@ function SalesOverview() {
         </p>
         <p
           className={`pb-1 text-[12px] font-bold ${
-            revenueChange === null || revenueChange === undefined
+            parsedRevenueChange === null
               ? "text-[#725f4b]"
-              : Number(revenueChange) >= 0
+              : parsedRevenueChange >= 0
                 ? "text-[#289b58]"
                 : "text-[#a24737]"
           }`}
         >
-          {revenueChange === null || revenueChange === undefined
+          {parsedRevenueChange === null
             ? "No previous-period comparison"
-            : `${Number(revenueChange) >= 0 ? "↑" : "↓"} ${Math.abs(
-                Number(revenueChange),
-              ).toFixed(1)}%`}
+            : `${parsedRevenueChange >= 0 ? "↑" : "↓"} ${formatFixedNumber(
+                Math.abs(parsedRevenueChange),
+                1,
+              )}%`}
           <span className="font-semibold text-[#725f4b]">
             {" "}
             (vs. previous period)

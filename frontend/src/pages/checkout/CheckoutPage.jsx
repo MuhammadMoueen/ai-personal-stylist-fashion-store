@@ -20,6 +20,7 @@ import { useAuth } from "../../context/useAuth.js";
 import { useShopState } from "../../context/useShopState.js";
 import { getProductImage } from "../../data/shopProducts.js";
 import { apiRequest } from "../../lib/apiClient.js";
+import { formatFixedNumber } from "../../lib/numberFormat.js";
 
 const initialForm = {
   fullName: "",
@@ -84,7 +85,7 @@ function CheckoutPage() {
     0,
   );
   const quoteKey = [
-    subtotal.toFixed(2),
+    formatFixedNumber(subtotal, 2),
     shippingMethodId,
     checkoutForm.city,
     checkoutForm.province,
@@ -137,7 +138,7 @@ function CheckoutPage() {
       method: "POST",
       signal: controller.signal,
       body: {
-        subtotal: subtotal.toFixed(2),
+        subtotal: formatFixedNumber(subtotal, 2),
         shipping_method_id: Number(shippingMethodId),
         city: checkoutForm.city,
         province: checkoutForm.province,

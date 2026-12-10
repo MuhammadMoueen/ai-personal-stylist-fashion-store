@@ -1,10 +1,30 @@
 from PIL import Image
-from django.core.exceptions import ValidationError as DjangoValidationError
+from PIL import UnidentifiedImageError
 from rest_framework import serializers
 
 from apps.catalog.models import Product
 
 from .models import OutfitRecommendation, SizeRecommendation, TryOnRequest
+
+
+MAX_TRYON_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_TRYON_IMAGE_PIXELS = 25_000_000
+
+
+class TryOnImageField(serializers.ImageField):
+    def to_internal_value(self, data):
+        if getattr(data, "size", 0) > MAX_TRYON_IMAGE_BYTES:
+            raise serializers.ValidationError("Image size cannot exceed 10 MB.")
+        declared_type = getattr(data, "content_type", "")
+        if declared_type not in {"image/jpeg", "image/png"}:
+            raise serializers.ValidationError("Only JPG and PNG images are allowed.")
+
+        image = super().to_internal_value(data)
+        if image.content_type != declared_type:
+            raise serializers.ValidationError(
+                "The image content does not match its declared file type."
+            )
+        return image
 
 
 class OutfitRecommendationSerializer(serializers.Serializer):
@@ -25,8 +45,9 @@ class OutfitRecommendationSerializer(serializers.Serializer):
         required=False,
     )
     categories = serializers.ListField(
-        child=serializers.CharField(max_length=100),
+        child=serializers.CharField(max_length=100, trim_whitespace=True),
         required=False,
+        max_length=5,
     )
     budget_min = serializers.DecimalField(
         max_digits=12,
@@ -58,7 +79,7 @@ class OutfitHistorySerializer(serializers.ModelSerializer):
 
 class SizeRecommendationSerializer(serializers.Serializer):
     product_id = serializers.PrimaryKeyRelatedField(
-        queryset=Product.objects.all(),
+        queryset=Product.objects.filter(status=Product.Status.ACTIVE),
         source="product",
         required=False,
         allow_null=True,
@@ -101,8 +122,9 @@ class SizeHistorySerializer(serializers.ModelSerializer):
 
 
 class TryOnCreateSerializer(serializers.ModelSerializer):
+    input_image = TryOnImageField()
     product_id = serializers.PrimaryKeyRelatedField(
-        queryset=Product.objects.all(),
+        queryset=Product.objects.filter(status=Product.Status.ACTIVE),
         source="product",
         required=False,
         allow_null=True,
@@ -118,17 +140,41 @@ class TryOnCreateSerializer(serializers.ModelSerializer):
         }
 
     def validate_input_image(self, image):
-        if getattr(image, "size", 0) > 10 * 1024 * 1024:
+        if getattr(image, "size", 0) > MAX_TRYON_IMAGE_BYTES:
             raise serializers.ValidationError("Image size cannot exceed 10 MB.")
-        if getattr(image, "content_type", "") not in {"image/jpeg", "image/png"}:
+        if image.content_type not in {"image/jpeg", "image/png"}:
             raise serializers.ValidationError("Only JPG and PNG images are allowed.")
         try:
             with Image.open(image) as opened:
+                if opened.width * opened.height > MAX_TRYON_IMAGE_PIXELS:
+                    raise serializers.ValidationError(
+                        "Image dimensions cannot exceed 25 megapixels."
+                    )
+                expected_type = {
+                    "JPEG": "image/jpeg",
+                    "PNG": "image/png",
+                }.get(opened.format)
+                if expected_type != image.content_type:
+                    raise serializers.ValidationError(
+                        "The image content does not match its declared file type."
+                    )
                 opened.verify()
+            image.seek(0)
             with Image.open(image) as reopened:
-                if reopened.format not in {"JPEG", "PNG"}:
+                if (
+                    reopened.format not in {"JPEG", "PNG"}
+                    or reopened.width * reopened.height > MAX_TRYON_IMAGE_PIXELS
+                ):
                     raise serializers.ValidationError("The uploaded file is not a valid JPG or PNG image.")
-        except Exception as exc:
+        except serializers.ValidationError:
+            raise
+        except (
+            Image.DecompressionBombError,
+            OSError,
+            SyntaxError,
+            UnidentifiedImageError,
+            ValueError,
+        ) as exc:
             raise serializers.ValidationError("The uploaded file is not a valid image.") from exc
         return image
 

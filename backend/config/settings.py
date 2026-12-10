@@ -1,8 +1,8 @@
 
 import os
+import math
 from pathlib import Path
 
-import dj_database_url
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
@@ -10,21 +10,13 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-IS_VERCEL = os.getenv("VERCEL", "").lower() == "1" or bool(
-    os.getenv("VERCEL_ENV", "").strip()
-)
-
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
-    if IS_VERCEL:
-        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured on Vercel.")
     SECRET_KEY = "django-insecure-development-only-change-before-production"
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "False" if IS_VERCEL else "True").lower() == "true"
-if IS_VERCEL and DEBUG:
-    raise ImproperlyConfigured("DJANGO_DEBUG must be False on Vercel.")
+DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() == "true"
 
 # Hosts explicitly configured by the project owner.
 ALLOWED_HOSTS = [
@@ -35,29 +27,6 @@ ALLOWED_HOSTS = [
     ).split(",")
     if host.strip()
 ]
-
-# Vercel automatically provides these hostnames for deployments.
-# This handles changing deployment-specific URLs without manual edits.
-VERCEL_HOST_VARIABLES = (
-    "VERCEL_URL",
-    "VERCEL_PROJECT_PRODUCTION_URL",
-    "VERCEL_BRANCH_URL",
-)
-
-for variable_name in VERCEL_HOST_VARIABLES:
-    vercel_host = os.getenv(variable_name, "").strip().lower()
-
-    if vercel_host:
-        # Hostnames must not contain a URL scheme or path.
-        vercel_host = vercel_host.removeprefix("https://").removeprefix("http://")
-        vercel_host = vercel_host.split("/", 1)[0].split(":", 1)[0]
-
-        if vercel_host and vercel_host not in ALLOWED_HOSTS:
-            ALLOWED_HOSTS.append(vercel_host)
-
-if IS_VERCEL and not os.getenv("DJANGO_ALLOWED_HOSTS", "").strip():
-    raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS must be configured on Vercel.")
-
 
 # Application definition
 
@@ -116,41 +85,12 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
-# Database: use the pooled URL for web requests and the direct URL for
-# management commands that perform schema/data migration work.
-DATABASE_ROLE = os.getenv("DJANGO_DATABASE_ROLE", "runtime").strip().lower()
-if DATABASE_ROLE not in {"runtime", "direct"}:
-    raise ImproperlyConfigured("DJANGO_DATABASE_ROLE must be 'runtime' or 'direct'.")
-
-database_url = os.getenv("DATABASE_URL", "").strip()
-direct_database_url = os.getenv("DIRECT_URL", "").strip()
-
-if DATABASE_ROLE == "direct":
-    if not direct_database_url:
-        raise ImproperlyConfigured(
-            "DIRECT_URL is required when DJANGO_DATABASE_ROLE=direct."
-        )
-    database_url = direct_database_url
-elif IS_VERCEL and not database_url:
-    raise ImproperlyConfigured("DATABASE_URL must be configured on Vercel.")
-
-if database_url:
-    DATABASES = {
-        "default": dj_database_url.parse(
-            database_url,
-            conn_max_age=0,
-            conn_health_checks=True,
-            ssl_require=True,
-        )
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "db.sqlite3",
     }
-    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
-    }
+}
 
 
 # Password validation
@@ -199,19 +139,18 @@ CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
 CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "").strip()
 CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "").strip()
 
-cloudinary_credentials = (
-    CLOUDINARY_CLOUD_NAME,
-    CLOUDINARY_API_KEY,
-    CLOUDINARY_API_SECRET,
-)
-
-if any(cloudinary_credentials) and not all(cloudinary_credentials):
+MEDIA_STORAGE = os.getenv("DJANGO_MEDIA_STORAGE", "local").strip().lower()
+if MEDIA_STORAGE not in {"local", "cloudinary"}:
     raise ImproperlyConfigured(
-        "CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and "
-        "CLOUDINARY_API_SECRET must be configured together."
+        "DJANGO_MEDIA_STORAGE must be 'local' or 'cloudinary'."
     )
 
-if all(cloudinary_credentials):
+if MEDIA_STORAGE == "cloudinary":
+    if not all((CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET)):
+        raise ImproperlyConfigured(
+            "Cloudinary storage requires CLOUDINARY_CLOUD_NAME, "
+            "CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET."
+        )
     CLOUDINARY_STORAGE = {
         "CLOUD_NAME": CLOUDINARY_CLOUD_NAME,
         "API_KEY": CLOUDINARY_API_KEY,
@@ -222,10 +161,6 @@ if all(cloudinary_credentials):
     STORAGES["default"] = {
         "BACKEND": "apps.core.storage.ProjectMediaCloudinaryStorage",
     }
-elif IS_VERCEL:
-    raise ImproperlyConfigured(
-        "Cloudinary credentials must be configured on Vercel for persistent media."
-    )
 
 
 # CORS and CSRF
@@ -254,18 +189,20 @@ CSRF_TRUSTED_ORIGINS = [
 # Production security
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_SSL_REDIRECT = IS_VERCEL
+SECURE_SSL_REDIRECT = (
+    os.getenv("DJANGO_SECURE_SSL_REDIRECT", "False").lower() == "true"
+)
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
 SESSION_COOKIE_SAMESITE = os.getenv(
     "SESSION_COOKIE_SAMESITE",
-    "None" if IS_VERCEL else "Lax",
+    "Lax",
 )
 
 CSRF_COOKIE_SAMESITE = os.getenv(
     "CSRF_COOKIE_SAMESITE",
-    "None" if IS_VERCEL else "Lax",
+    "Lax",
 )
 
 CSRF_COOKIE_HTTPONLY = False
@@ -290,7 +227,60 @@ REST_FRAMEWORK = {
         'rest_framework.filters.SearchFilter',
         'rest_framework.filters.OrderingFilter',
     ],
+    'DEFAULT_THROTTLE_RATES': {
+        'ai_public': '60/hour',
+        'ai_history': '120/hour',
+        'ai_tryon': '10/hour',
+    },
 }
+
+AI_TEXT_PROVIDER = os.getenv(
+    "AI_TEXT_PROVIDER",
+    os.getenv("AI_PROVIDER", "catalog"),
+).strip().lower()
+if AI_TEXT_PROVIDER not in {"catalog", "groq"}:
+    raise ImproperlyConfigured(
+        "AI_TEXT_PROVIDER/AI_PROVIDER must be 'catalog' or 'groq'."
+    )
+
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODEL = os.getenv("GROQ_MODEL", "").strip()
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "").strip()
+GROQ_API_BASE_URL = os.getenv(
+    "GROQ_API_BASE_URL",
+    "https://api.groq.com/openai/v1",
+).strip().rstrip("/")
+
+try:
+    GROQ_API_TIMEOUT_SECONDS = float(os.getenv("GROQ_API_TIMEOUT_SECONDS", "20"))
+    GROQ_API_MAX_RETRIES = int(os.getenv("GROQ_API_MAX_RETRIES", "1"))
+    TRYON_TIMEOUT_SECONDS = float(os.getenv("TRYON_TIMEOUT_SECONDS", "20"))
+    TRYON_MAX_RETRIES = int(os.getenv("TRYON_MAX_RETRIES", "1"))
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "AI provider timeouts and retry counts must be valid numbers."
+    ) from exc
+
+if not math.isfinite(GROQ_API_TIMEOUT_SECONDS) or not 1 <= GROQ_API_TIMEOUT_SECONDS <= 120:
+    raise ImproperlyConfigured(
+        "GROQ_API_TIMEOUT_SECONDS must be between 1 and 120."
+    )
+if not math.isfinite(TRYON_TIMEOUT_SECONDS) or not 1 <= TRYON_TIMEOUT_SECONDS <= 120:
+    raise ImproperlyConfigured(
+        "TRYON_TIMEOUT_SECONDS must be between 1 and 120."
+    )
+if not 0 <= GROQ_API_MAX_RETRIES <= 2:
+    raise ImproperlyConfigured("GROQ_API_MAX_RETRIES must be between 0 and 2.")
+if not 0 <= TRYON_MAX_RETRIES <= 2:
+    raise ImproperlyConfigured("TRYON_MAX_RETRIES must be between 0 and 2.")
+
+TRYON_PROVIDER_URL = os.getenv("TRYON_PROVIDER_URL", "").strip()
+TRYON_API_KEY = os.getenv("TRYON_API_KEY", "").strip()
+TRYON_ALLOWED_RESULT_HOSTS = [
+    host.strip().lower()
+    for host in os.getenv("TRYON_ALLOWED_RESULT_HOSTS", "").split(",")
+    if host.strip()
+]
 
 
 # API Documentation
@@ -306,9 +296,22 @@ SPECTACULAR_SETTINGS = {
 # Email
 
 EMAIL_BACKEND = os.getenv(
-    "DJANGO_EMAIL_BACKEND",
-    "django.core.mail.backends.console.EmailBackend",
+    "EMAIL_BACKEND",
+    os.getenv(
+        "DJANGO_EMAIL_BACKEND",
+        "django.core.mail.backends.console.EmailBackend",
+    ),
 )
+EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() == "true"
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").lower() == "true"
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.getenv(
+    "DEFAULT_FROM_EMAIL",
+    EMAIL_HOST_USER or "webmaster@localhost",
+).strip()
 
 
 # Frontend and Google OAuth

@@ -255,7 +255,8 @@ class AdminOrderStatusSerializer(serializers.ModelSerializer):
 
 
 class AdminCustomerSerializer(serializers.ModelSerializer):
-    full_name = serializers.CharField(source="profile.full_name", read_only=True)
+    full_name = serializers.CharField(source="profile.full_name", required=False, allow_blank=True)
+    phone = serializers.CharField(source="profile.phone", required=False, allow_blank=True)
     order_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -267,11 +268,66 @@ class AdminCustomerSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "full_name",
+            "phone",
             "is_active",
             "is_staff",
             "date_joined",
             "order_count",
         ]
+        read_only_fields = ["id", "username", "date_joined", "order_count", "is_staff"]
 
     def get_order_count(self, obj):
         return obj.orders.count()
+
+    def validate_email(self, value):
+        normalized = value.strip().lower()
+        queryset = User.objects.filter(username__iexact=normalized)
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("A customer with this email already exists.")
+        return normalized
+
+    def create(self, validated_data):
+        profile_data = validated_data.pop("profile", {})
+        email = validated_data.pop("email").strip().lower()
+        full_name = profile_data.pop("full_name", "").strip()
+        phone = profile_data.pop("phone", "")
+        parts = full_name.split(maxsplit=1)
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password=validated_data.pop("password", None),
+            first_name=parts[0] if parts else "",
+            last_name=parts[1] if len(parts) > 1 else "",
+            is_active=validated_data.get("is_active", True),
+        )
+        profile = user.profile
+        profile.full_name = full_name
+        profile.phone = phone
+        profile.save(update_fields=["full_name", "phone", "updated_at"])
+        return user
+
+    def update(self, instance, validated_data):
+        profile_data = validated_data.pop("profile", {})
+        email = validated_data.pop("email", None)
+        if email is not None:
+            email = email.strip().lower()
+            instance.email = email
+            instance.username = email
+        full_name = profile_data.get("full_name")
+        phone = profile_data.get("phone")
+        if "is_active" in validated_data:
+            instance.is_active = validated_data["is_active"]
+        if full_name is not None:
+            parts = full_name.strip().split(maxsplit=1)
+            instance.first_name = parts[0] if parts else ""
+            instance.last_name = parts[1] if len(parts) > 1 else ""
+        instance.save()
+        profile = instance.profile
+        if full_name is not None:
+            profile.full_name = full_name.strip()
+        if phone is not None:
+            profile.phone = phone.strip()
+        profile.save(update_fields=["full_name", "phone", "updated_at"])
+        return instance

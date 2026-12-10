@@ -1,12 +1,20 @@
-from django.http import FileResponse, Http404
+import logging
+import mimetypes
+import tempfile
+from pathlib import Path
+
+from django.conf import settings
 from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponseRedirect
 from rest_framework import permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.catalog.models import Product
 
 from .models import OutfitRecommendation, SizeRecommendation, TryOnRequest
+from .providers import GroqTextProvider
 from .serializers import (
     OutfitHistorySerializer,
     OutfitRecommendationSerializer,
@@ -17,13 +25,18 @@ from .serializers import (
 )
 from .services import (
     TryOnProvider,
-    outfit_recommendations,
+    recommend_outfits,
     size_recommendation,
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 class OutfitRecommendationView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_public"
 
     def post(self, request):
         serializer = OutfitRecommendationSerializer(data=request.data)
@@ -32,23 +45,22 @@ class OutfitRecommendationView(APIView):
             key: (str(value) if hasattr(value, "as_tuple") else value)
             for key, value in serializer.validated_data.items()
         }
-        recommendations = outfit_recommendations(preferences)
+        recommendations, provider_status, fallback_used = recommend_outfits(
+            preferences
+        )
         record = OutfitRecommendation.objects.create(
             user=request.user if request.user.is_authenticated else None,
             preferences=preferences,
             recommendations=recommendations,
-            fallback_used=True,
-            provider_status="unavailable",
+            fallback_used=fallback_used,
+            provider_status=provider_status,
         )
         return Response(
             {
                 "status": "success",
-                "provider_status": "unavailable",
-                "fallback_used": True,
-                "message": (
-                    "Recommendations were generated from active, in-stock product data. "
-                    "An external AI provider is not required for this fallback."
-                ),
+                "provider_status": provider_status,
+                "fallback_used": fallback_used,
+                "message": _recommendation_message(provider_status, fallback_used),
                 "recommendations": recommendations,
                 "count": len(recommendations),
                 "preference_record_id": record.id,
@@ -59,14 +71,31 @@ class OutfitRecommendationView(APIView):
 
 class OutfitHistoryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_history"
 
     def get(self, request):
         records = OutfitRecommendation.objects.filter(user=request.user)
         return Response(OutfitHistorySerializer(records, many=True).data)
 
 
+class OutfitHistoryDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_history"
+
+    def delete(self, request, pk):
+        record = OutfitRecommendation.objects.filter(pk=pk, user=request.user).first()
+        if not record:
+            raise Http404
+        record.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class ProductRecommendationView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_public"
 
     def get(self, request, slug):
         product = Product.objects.filter(
@@ -87,7 +116,9 @@ class ProductRecommendationView(APIView):
             ],
             "budget_max": product.effective_price,
         }
-        recommendations = outfit_recommendations(preferences)
+        recommendations, provider_status, fallback_used = recommend_outfits(
+            preferences
+        )
         recommendations = [
             item for item in recommendations if item["product_id"] != product.id
         ]
@@ -102,12 +133,16 @@ class ProductRecommendationView(APIView):
                 },
                 "recommendations": recommendations,
                 "count": len(recommendations),
+                "provider_status": provider_status,
+                "fallback_used": fallback_used,
             }
         )
 
 
 class SizeRecommendationView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_public"
 
     def post(self, request):
         serializer = SizeRecommendationSerializer(data=request.data)
@@ -115,7 +150,6 @@ class SizeRecommendationView(APIView):
         data = serializer.validated_data
         product = data.pop("product", None)
         fit = data.pop("fit", "Regular")
-        gender = data.pop("gender", None)
         units = {
             "heightUnit": data["heightUnit"],
             "weightUnit": data["weightUnit"],
@@ -127,7 +161,7 @@ class SizeRecommendationView(APIView):
             field: data[field]
             for field in ("height", "weight", "bust", "waist", "hips")
         }
-        recommended, explanation, confidence = size_recommendation(
+        recommended, explanation, confidence, data_source = size_recommendation(
             measurement_values,
             units,
             fit_preference=fit,
@@ -140,6 +174,7 @@ class SizeRecommendationView(APIView):
                     "recommended_size": None,
                     "confidence": None,
                     "explanation": explanation,
+                    "data_source": data_source,
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -152,7 +187,7 @@ class SizeRecommendationView(APIView):
             recommended_size=recommended,
             confidence=confidence,
             explanation=explanation,
-            fallback_used=True,
+            fallback_used=data_source != "product_size_chart",
         )
         return Response(
             {
@@ -161,7 +196,8 @@ class SizeRecommendationView(APIView):
                 "confidence": float(confidence),
                 "explanation": explanation,
                 "fit": fit,
-                "fallback_used": True,
+                "fallback_used": data_source != "product_size_chart",
+                "data_source": data_source,
                 "record_id": record.id,
             }
         )
@@ -169,6 +205,8 @@ class SizeRecommendationView(APIView):
 
 class SizeHistoryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_history"
 
     def get(self, request):
         records = SizeRecommendation.objects.filter(user=request.user)
@@ -177,14 +215,28 @@ class SizeHistoryView(APIView):
 
 class AIStatusView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_public"
 
     def get(self, request):
         tryon_configured = TryOnProvider().configured()
+        groq_provider = GroqTextProvider()
+        groq_status = (
+            groq_provider.configuration_status()
+            if settings.AI_TEXT_PROVIDER == "groq"
+            else "catalog_only"
+        )
+        groq_configured = groq_status == "configured"
         return Response(
             {
                 "outfit_recommendations": {
                     "status": "available",
-                    "mode": "catalog_fallback",
+                    "mode": "groq_ranked_catalog" if groq_configured else "catalog_fallback",
+                    "provider_status": (
+                        "configured"
+                        if groq_configured
+                        else groq_status
+                    ),
                 },
                 "size_recommendations": {
                     "status": "available",
@@ -200,11 +252,14 @@ class AIStatusView(APIView):
 
 class TryOnView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_tryon"
 
     def post(self, request):
         serializer = TryOnCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        tryon = serializer.save(user=request.user)
+        uploaded_image = serializer.validated_data["input_image"]
+        tryon = serializer.save(user=request.user, input_image="")
 
         tryon.status = TryOnRequest.Status.PROCESSING
         tryon.save(update_fields=["status", "updated_at"])
@@ -214,15 +269,27 @@ class TryOnView(APIView):
             if first_image:
                 garment_image_url = request.build_absolute_uri(first_image.image.url)
 
+        result = {
+            "status": "failed",
+            "provider_status": "processing_error",
+            "error": "The uploaded image could not be processed.",
+        }
         try:
-            result = TryOnProvider().generate(
-                tryon.input_image.path,
-                garment_name=tryon.garment_label,
-                garment_image_url=garment_image_url,
+            with tempfile.TemporaryDirectory(prefix="ai-tryon-") as temp_dir:
+                temp_image_path = Path(temp_dir) / "person-image"
+                with temp_image_path.open("wb") as destination:
+                    for chunk in uploaded_image.chunks():
+                        destination.write(chunk)
+                result = TryOnProvider().generate(
+                    str(temp_image_path),
+                    garment_name=tryon.garment_label,
+                    garment_image_url=garment_image_url,
+                )
+        except OSError:
+            logger.exception(
+                "Try-on image processing failed",
+                extra={"tryon_request_id": tryon.id},
             )
-        finally:
-            tryon.input_image.delete(save=False)
-            tryon.save(update_fields=["input_image", "updated_at"])
         tryon.status = result["status"]
         tryon.provider_status = result["provider_status"]
         tryon.error_message = result.get("error", "")
@@ -248,6 +315,8 @@ class TryOnView(APIView):
 
 class TryOnHistoryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_history"
 
     def get(self, request):
         records = TryOnRequest.objects.filter(user=request.user)
@@ -256,6 +325,8 @@ class TryOnHistoryView(APIView):
 
 class TryOnDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_history"
 
     def get(self, request, pk):
         record = TryOnRequest.objects.filter(pk=pk, user=request.user).first()
@@ -266,9 +337,41 @@ class TryOnDetailView(APIView):
 
 class TryOnResultView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_history"
 
     def get(self, request, pk):
         record = TryOnRequest.objects.filter(pk=pk, user=request.user).first()
-        if not record or not record.result_image:
+        if not record:
             raise Http404
-        return FileResponse(record.result_image.open("rb"), content_type="image/jpeg")
+        if record.result_image:
+            content_type = mimetypes.guess_type(record.result_image.name)[0]
+            return FileResponse(
+                record.result_image.open("rb"),
+                content_type=content_type or "application/octet-stream",
+            )
+        if (
+            record.provider_result_url
+            and TryOnProvider().result_url_is_allowed(record.provider_result_url)
+        ):
+            return HttpResponseRedirect(record.provider_result_url)
+        raise Http404
+
+
+def _recommendation_message(provider_status, fallback_used):
+    if not fallback_used:
+        return "Groq ranked relevant products from the active catalog."
+    if provider_status == "catalog_only":
+        return (
+            "Recommendations use active, in-stock catalog data; no external "
+            "text provider is enabled."
+        )
+    if provider_status == "not_configured":
+        return (
+            "Groq is selected but not configured; catalog recommendations were used."
+        )
+    if provider_status == "no_catalog_matches":
+        return "No active, in-stock catalog products matched these preferences."
+    return (
+        "The text provider was unavailable; catalog recommendations were used."
+    )

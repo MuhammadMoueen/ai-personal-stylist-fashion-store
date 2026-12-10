@@ -42,6 +42,31 @@ def ensure_user_profile(sender, instance, created, raw=False, **kwargs):
         )
 
 
+class PasswordResetOTP(models.Model):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="password_reset_otps",
+    )
+    code_hash = models.CharField(max_length=64)
+    authorization_token_hash = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField()
+    resend_available_at = models.DateTimeField()
+    incorrect_attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(blank=True, null=True)
+    used_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "expires_at"]),
+        ]
+
+    def __str__(self):
+        return f"Password reset OTP for {self.user.email}"
+
+
 class SavedAddress(models.Model):
     user = models.ForeignKey(
         User,

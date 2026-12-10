@@ -154,15 +154,48 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate(self, attrs):
+        email = attrs["email"].lower()
+        matched_user = User.objects.filter(email__iexact=email).first()
         user = authenticate(
-            username=attrs["email"].lower(),
+            username=matched_user.username if matched_user else email,
             password=attrs["password"],
-        )
+        ) if matched_user else None
         if user is None:
             raise serializers.ValidationError("Invalid email or password.")
         if not user.is_active:
             raise serializers.ValidationError("This account is inactive.")
         attrs["user"] = user
+        return attrs
+
+
+class ForgotPasswordRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ForgotPasswordVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.RegexField(regex=r"^\d{6}$")
+
+
+class ForgotPasswordResendSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ForgotPasswordResetSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    reset_token = serializers.CharField(trim_whitespace=True)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    confirm_password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_new_password(self, value):
+        validate_password(value)
+        return value
+
+    def validate(self, attrs):
+        if attrs["new_password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirm_password": "The password confirmation does not match."}
+            )
         return attrs
 
 

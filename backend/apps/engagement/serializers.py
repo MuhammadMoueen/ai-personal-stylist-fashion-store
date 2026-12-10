@@ -35,15 +35,14 @@ class ReviewImageSerializer(serializers.ModelSerializer):
 
 class ProductReviewSerializer(serializers.ModelSerializer):
     images = ReviewImageSerializer(many=True, read_only=True)
-    username = serializers.CharField(source="user.username", read_only=True)
+    customer_name = serializers.SerializerMethodField()
 
     class Meta:
         model = ProductReview
         fields = [
             "id",
             "product",
-            "user",
-            "username",
+            "customer_name",
             "rating",
             "title",
             "text",
@@ -62,15 +61,53 @@ class ProductReviewSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def get_customer_name(self, review):
+        profile = getattr(review.user, "profile", None)
+        name = profile.full_name if profile else ""
+        if not name:
+            name = review.user.get_full_name()
+        return name or "Customer"
+
     def validate_rating(self, value):
         if value < 1 or value > 5:
             raise serializers.ValidationError("Rating must be between 1 and 5.")
         return value
 
+    def validate_product(self, value):
+        request = self.context.get("request")
+        user = self.instance.user if self.instance else getattr(request, "user", None)
+        if user and user.is_authenticated:
+            matching_reviews = ProductReview.objects.filter(product=value, user=user)
+            if self.instance:
+                matching_reviews = matching_reviews.exclude(pk=self.instance.pk)
+            if matching_reviews.exists():
+                raise serializers.ValidationError(
+                    "You have already reviewed this product."
+                )
+        return value
+
     def validate_text(self, value):
-        if not value.strip():
+        value = value.strip()
+        if not value:
             raise serializers.ValidationError("Review text is required.")
-        return value.strip()
+        if len(value) > 4000:
+            raise serializers.ValidationError(
+                "Review text cannot exceed 4000 characters."
+            )
+        return value
+
+
+class AdminProductReviewSerializer(ProductReviewSerializer):
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_slug = serializers.CharField(source="product.slug", read_only=True)
+    customer_email = serializers.EmailField(source="user.email", read_only=True)
+
+    class Meta(ProductReviewSerializer.Meta):
+        fields = ProductReviewSerializer.Meta.fields + [
+            "product_name",
+            "product_slug",
+            "customer_email",
+        ]
 
 
 class RatingSummarySerializer(serializers.Serializer):
@@ -153,6 +190,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             "message",
             "related_order",
             "related_product",
+            "related_review",
+            "action_url",
             "is_read",
             "created_at",
             "read_at",
@@ -163,6 +202,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             "message",
             "related_order",
             "related_product",
+            "related_review",
+            "action_url",
             "is_read",
             "created_at",
             "read_at",

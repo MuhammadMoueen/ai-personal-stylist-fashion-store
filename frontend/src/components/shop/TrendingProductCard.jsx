@@ -3,6 +3,7 @@ import { Heart, ShoppingCart } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getProductImage, getProductSlug } from "../../data/shopProducts.js";
 import { useShopState } from "../../context/useShopState.js";
+import { formatCurrency } from "../../lib/numberFormat.js";
 
 function TrendingProductCard({ product }) {
   const {
@@ -115,7 +116,7 @@ function TrendingProductCard({ product }) {
           </Link>
         </h2>
         <p className="mt-1 text-[15px] font-extrabold text-[#382314]">
-          PKR {product.price.toLocaleString("en-PK")}
+          {formatCurrency(product.price)}
         </p>
 
         <div className="mt-3 grid grid-cols-2 gap-2">

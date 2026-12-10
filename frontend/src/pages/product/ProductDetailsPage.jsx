@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -22,6 +22,13 @@ import {
   mapCatalogProduct,
 } from "../../data/catalogProducts.js";
 import { useShopState } from "../../context/useShopState.js";
+import { useAuth } from "../../context/useAuth.js";
+import ProductReviewsSection from "../../components/product/ProductReviewsSection.jsx";
+import {
+  formatCurrency,
+  formatFixedNumber,
+  parseOptionalNumber,
+} from "../../lib/numberFormat.js";
 import {
   getProductImage,
   getProductImages,
@@ -64,6 +71,28 @@ const assistantLinks = [
     icon: Ruler,
   },
 ];
+const EMPTY_REVIEW_SUMMARY = {
+  average_rating: 0,
+  approved_review_count: 0,
+  rating_distribution: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
+};
+
+async function fetchAllReviewPages(path, signal) {
+  const results = [];
+  const visited = new Set();
+  let next = path;
+  while (next && !visited.has(next)) {
+    visited.add(next);
+    const page = await apiRequest(next, { signal });
+    if (Array.isArray(page)) {
+      results.push(...page);
+      break;
+    }
+    results.push(...(page.results || []));
+    next = page.next;
+  }
+  return results;
+}
 
 function ProductGallery({ product }) {
   const images = getProductImages(product);
@@ -235,11 +264,20 @@ function AssistantSidebar() {
   );
 }
 
-function ProductRating({ product, compact = false }) {
-  if (product.rating === null) {
+function ProductRating({ product, compact = false, error = "" }) {
+  const rating = parseOptionalNumber(product.rating);
+  const reviewCount = parseOptionalNumber(product.reviewCount);
+  if (error) {
+    return (
+      <span role="alert" className="text-[12px] text-[#a24737]">
+        Customer ratings could not be loaded.
+      </span>
+    );
+  }
+  if (reviewCount === null || reviewCount === 0 || rating === null) {
     return (
       <span className="text-[12px] text-[#604a36]">
-        Customer ratings are not available yet.
+        No approved customer ratings yet.
       </span>
     );
   }
@@ -258,17 +296,28 @@ function ProductRating({ product, compact = false }) {
         ))}
       </span>
       <span className="text-[12px] font-semibold text-[#302319]">
-        {product.rating.toFixed(1)}
+        {formatFixedNumber(rating, 1)}
       </span>
       <span className="text-[12px] text-[#604a36]">
-        ({product.reviewCount} Reviews)
+        ({reviewCount} Reviews)
       </span>
     </div>
   );
 }
 
-function ProductTabs({ product, activeTab, onChange }) {
-  const hasReviews = product.reviewCount !== null;
+function ProductTabs({
+  product,
+  activeTab,
+  onChange,
+  reviewSummary,
+  reviews,
+  myReview,
+  reviewLoading,
+  reviewError,
+  user,
+  onReviewSubmitted,
+}) {
+  const hasReviews = (parseOptionalNumber(product.reviewCount) ?? 0) > 0;
   const tabs = [
     { id: "description", label: "Description" },
     { id: "specifications", label: "Specifications" },
@@ -356,21 +405,25 @@ function ProductTabs({ product, activeTab, onChange }) {
               <h3 className="text-[12px] font-bold text-[#302319]">
                 Customer rating summary
               </h3>
-              {hasReviews ? (
+              {reviewError ? (
+                <p role="alert" className="mt-2 text-[12px] text-[#a24737]">
+                  Rating data could not be loaded: {reviewError}
+                </p>
+              ) : hasReviews ? (
                 <>
                   <div className="mt-2 flex items-center gap-2">
                     <span className="text-3xl font-bold text-[#302319]">
-                      {product.rating.toFixed(1)}
+                      {formatFixedNumber(product.rating, 1)}
                     </span>
                     <div>
                       <ProductRating product={product} compact />
                       <p className="mt-1 text-[11px] text-[#604a36]">
-                        From {product.reviewCount} catalog reviews
+                        From {product.reviewCount} approved customer reviews
                       </p>
                     </div>
                   </div>
                   <p className="mt-3 text-[11px] leading-relaxed text-[#604a36]">
-                    Individual review text is not included in this preview.
+                    Individual reviews are listed in the Reviews tab.
                   </p>
                 </>
               ) : (
@@ -401,37 +454,23 @@ function ProductTabs({ product, activeTab, onChange }) {
           </div>
         )}
 
-        {activeTab === "reviews" && (
-          hasReviews ? (
-          <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
-            <div className="rounded-xl bg-[#fbf0e2] p-4 text-center">
-              <p className="text-4xl font-bold text-[#302319]">
-                {product.rating.toFixed(1)}
-              </p>
-              <ProductRating product={product} compact />
-              <p className="mt-1 text-[11px] text-[#604a36]">
-                {product.reviewCount} catalog reviews
-              </p>
-            </div>
-            <div
-              className="rounded-xl border border-dashed border-[#d8c2a8] p-4"
-              role="status"
-            >
-              <h2 className="text-sm font-bold text-[#302319]">
-                Customer reviews
-              </h2>
-              <p className="mt-1 text-[12px] leading-relaxed text-[#604a36]">
-                Review totals are static product-catalog content. Individual
-                customer reviews are not available in this frontend preview.
-              </p>
-            </div>
-          </div>
+        {activeTab === "reviews" &&
+          (product.type === "catalog" ? (
+            <ProductReviewsSection
+              productId={product.catalogId}
+              reviews={reviews}
+              summary={reviewSummary}
+              mine={myReview}
+              isLoading={reviewLoading}
+              error={reviewError}
+              user={user}
+              onReviewSubmitted={onReviewSubmitted}
+            />
           ) : (
-            <div className="rounded-xl border border-dashed border-[#d8c2a8] p-4" role="status">
-              Customer reviews are not available for this product yet.
-            </div>
-          )
-        )}
+            <p className="text-[12px] leading-relaxed text-[#604a36]">
+              Reviews can be submitted for products managed by the catalog API.
+            </p>
+          ))}
       </div>
     </section>
   );
@@ -520,7 +559,7 @@ function RelatedProducts({ product, wishlistIds, onToggleWishlist }) {
                     {item.name}
                   </h3>
                   <p className="mt-1 text-[12px] font-bold text-[#302319]">
-                    PKR {item.price.toLocaleString("en-PK")}
+                    PKR {formatCurrency(item.price)}
                   </p>
                 </div>
               </Link>
@@ -587,12 +626,117 @@ function ProductDetailsContent({ product }) {
   const [activeTab, setActiveTab] = useState("description");
   const [status, setStatus] = useState("");
   const [isAdding, setIsAdding] = useState(false);
+  const { user } = useAuth();
+  const productType = product?.type;
+  const productId = product?.catalogId;
+  const productSlug = product?.slug;
+  const userId = user?.id;
+  const [reviewData, setReviewData] = useState({
+    productId: null,
+    summary: EMPTY_REVIEW_SUMMARY,
+    reviews: [],
+    mine: null,
+    error: "",
+  });
+
+  const fetchReviewData = useCallback(
+    async (signal) => {
+      if (productType !== "catalog") return null;
+      const query = `?product=${encodeURIComponent(productId)}`;
+      const requests = [
+        apiRequest(
+          `/products/${encodeURIComponent(productSlug)}/rating-summary/`,
+          { signal },
+        ),
+        fetchAllReviewPages(`/reviews/${query}`, signal),
+        userId
+          ? fetchAllReviewPages(`/reviews/${query}&mine=true`, signal)
+          : Promise.resolve(null),
+      ];
+      const [summary, reviewPage, minePage] = await Promise.all(requests);
+      return {
+        productId,
+        summary,
+        reviews: reviewPage,
+        mine: minePage?.[0] || null,
+        error: "",
+      };
+    },
+    [productId, productSlug, productType, userId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const data = await fetchReviewData(controller.signal);
+        if (data && !controller.signal.aborted) setReviewData(data);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setReviewData({
+            productId,
+            summary: EMPTY_REVIEW_SUMMARY,
+            reviews: [],
+            mine: null,
+            error: error.message,
+          });
+        }
+      }
+    };
+    load();
+    return () => controller.abort();
+  }, [fetchReviewData, productId]);
+
+  const refreshReviewData = useCallback(async () => {
+    try {
+      const data = await fetchReviewData();
+      if (data) setReviewData(data);
+    } catch (error) {
+      setReviewData({
+        productId,
+        summary: EMPTY_REVIEW_SUMMARY,
+        reviews: [],
+        mine: null,
+        error: error.message,
+      });
+    }
+  }, [fetchReviewData, productId]);
+
+  const activeReviewData =
+    reviewData.productId === productId
+      ? reviewData
+      : {
+          productId,
+          summary: EMPTY_REVIEW_SUMMARY,
+          reviews: [],
+          mine: null,
+          error: "",
+        };
+  const reviewSummary = activeReviewData.summary;
+  const reviews = activeReviewData.reviews;
+  const myReview = activeReviewData.mine;
+  const reviewError = activeReviewData.error;
+  const reviewLoading =
+    productType === "catalog" && reviewData.productId !== productId;
+
+  const ratedProduct =
+    productType === "catalog"
+      ? {
+          ...product,
+          rating: parseOptionalNumber(reviewSummary?.average_rating),
+          reviewCount: parseOptionalNumber(
+            reviewSummary?.approved_review_count,
+          ),
+        }
+      : { ...product, rating: null, reviewCount: null };
 
   const isWishlisted = wishlistIds.has(product.id);
   const needsColor = product.colors.length > 0 && !selectedColor;
   const needsSize = product.sizes.length > 0 && !selectedSize;
-  const discount = product.discount;
-  const isAvailable = isProductAvailable(product);
+  const discount = parseOptionalNumber(product.discount) ?? 0;
+  const price = parseOptionalNumber(product.price);
+  const priceAvailable = price !== null && price >= 0;
+  const isAvailable = priceAvailable && isProductAvailable(product);
   const selectedVariant = (product.variants || []).find(
     (variant) =>
       variant.is_active &&
@@ -602,7 +746,9 @@ function ProductDetailsContent({ product }) {
         variant.size.toLowerCase() === selectedSize.toLowerCase()),
   );
   const displayedPrice =
-    product.price + Number(selectedVariant?.additional_price ?? 0);
+    price === null
+      ? null
+      : price + (parseOptionalNumber(selectedVariant?.additional_price) ?? 0);
 
   const handleAddToCart = async () => {
     if (needsColor) {
@@ -697,16 +843,18 @@ function ProductDetailsContent({ product }) {
             >
               {product.name}
             </h1>
-            <ProductRating product={product} />
+            <ProductRating product={ratedProduct} error={reviewError} />
 
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="text-[26px] font-extrabold leading-tight text-[#8c5a16] sm:text-[29px]">
-                PKR {displayedPrice.toLocaleString("en-PK")}
+                {priceAvailable
+                  ? `PKR ${formatCurrency(displayedPrice)}`
+                  : "Price unavailable"}
               </span>
-              {discount > 0 && (
+              {discount > 0 && priceAvailable && (
                 <>
                   <span className="text-[14px] font-medium text-[#907c68] line-through">
-                    PKR {product.originalPrice.toLocaleString("en-PK")}
+                    PKR {formatCurrency(product.originalPrice)}
                   </span>
                   <span className="rounded-full bg-gradient-to-r from-[#b87506] to-[#8f5700] px-3 py-1 text-[11px] font-bold text-white">
                     Save {discount}%
@@ -837,7 +985,9 @@ function ProductDetailsContent({ product }) {
                   ? "Adding..."
                   : isAvailable
                     ? "Add to Cart"
-                    : "Out of Stock"}
+                    : priceAvailable
+                      ? "Out of Stock"
+                      : "Price unavailable"}
               </button>
               <button
                 type="button"
@@ -904,17 +1054,22 @@ function ProductDetailsContent({ product }) {
           }`}
         >
           <ProductTabs
-            product={product}
+            product={ratedProduct}
             activeTab={activeTab}
             onChange={setActiveTab}
+            reviewSummary={reviewSummary}
+            reviews={reviews}
+            myReview={myReview}
+            reviewLoading={reviewLoading}
+            reviewError={reviewError}
+            user={user}
+            onReviewSubmitted={refreshReviewData}
           />
-          {product.type !== "catalog" && (
-            <RelatedProducts
-              product={product}
-              wishlistIds={wishlistIds}
-              onToggleWishlist={handleToggleWishlist}
-            />
-          )}
+          <RelatedProducts
+            product={product}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
+          />
         </div>
         <Link
           to="/products"

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BadgeCheck, Star } from "lucide-react";
 import { Link } from "react-router-dom";
 import { apiRequest } from "../../lib/apiClient.js";
+import { formatFixedNumber } from "../../lib/numberFormat.js";
 
 function ProductReviewsSection({
   productId,
@@ -60,7 +61,7 @@ function ProductReviewsSection({
       <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
         <div className="rounded-xl bg-[#fbf0e2] p-4 text-center">
           <p className="text-4xl font-bold text-[#302319]">
-            {Number(summary.average_rating || 0).toFixed(1)}
+            {formatFixedNumber(summary.average_rating, 1)}
           </p>
           <p className="mt-1 text-[11px] font-semibold text-[#604a36]">
             {summary.approved_review_count} approved review

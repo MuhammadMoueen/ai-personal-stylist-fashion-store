@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Avg, Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, permissions, viewsets
 from rest_framework.response import Response
@@ -80,7 +80,16 @@ class ProductViewSet(viewsets.ModelViewSet):
             "collections",
             "images",
             "variants",
-        )
+        ).annotate(
+            average_rating=Avg(
+                "reviews__rating",
+                filter=Q(reviews__status="Approved"),
+            ),
+            review_count=Count(
+                "reviews",
+                filter=Q(reviews__status="Approved"),
+            ),
+        ).order_by("id")
         if not (self.request.user and self.request.user.is_staff):
             queryset = queryset.filter(status=Product.Status.ACTIVE)
 
@@ -91,11 +100,42 @@ class ProductViewSet(viewsets.ModelViewSet):
         max_price = params.get("max_price")
         size = params.get("size")
         color = params.get("color")
+        gender = params.get("gender")
+        department = params.get("department")
         featured = params.get("featured")
         legacy_id = params.get("legacy_id")
 
         if category:
-            queryset = queryset.filter(Q(category__slug=category) | Q(category__name__iexact=category))
+            normalized_category = category.strip().casefold()
+            if normalized_category in {"men's t-shirts", "mens t-shirts", "mens-t-shirts"}:
+                matching_ids = [
+                    product.id
+                    for product in queryset
+                    if "Men" in (product.storefront_data or {}).get("gender", [])
+                    and (
+                        (product.category and product.category.name.casefold() in {"shirts", "tops"})
+                        or "shirt" in product.name.casefold()
+                        or "t-shirt" in product.name.casefold()
+                        or "polo" in product.name.casefold()
+                    )
+                ]
+                queryset = queryset.filter(id__in=matching_ids)
+            elif normalized_category in {"women's shirts", "womens shirts", "womens-shirts"}:
+                matching_ids = [
+                    product.id
+                    for product in queryset
+                    if "Women" in (product.storefront_data or {}).get("gender", [])
+                    and (
+                        (product.category and product.category.name.casefold() == "shirts")
+                        or "shirt" in product.name.casefold()
+                    )
+                ]
+                queryset = queryset.filter(id__in=matching_ids)
+            else:
+                queryset = queryset.filter(
+                    Q(category__slug=category)
+                    | Q(category__name__iexact=category)
+                )
         if collection:
             queryset = queryset.filter(
                 Q(collections__slug=collection) | Q(collections__name__iexact=collection)
@@ -118,6 +158,21 @@ class ProductViewSet(viewsets.ModelViewSet):
                 for product in queryset.prefetch_related("variants")
                 if color in product.colors
                 or product.variants.filter(color__iexact=color).exists()
+            ]
+            queryset = queryset.filter(id__in=matching_ids)
+        if gender:
+            matching_ids = [
+                product.id
+                for product in queryset
+                if gender in (product.storefront_data or {}).get("gender", [])
+            ]
+            queryset = queryset.filter(id__in=matching_ids)
+        if department:
+            matching_ids = [
+                product.id
+                for product in queryset
+                if department.casefold()
+                == str((product.storefront_data or {}).get("department") or "").casefold()
             ]
             queryset = queryset.filter(id__in=matching_ids)
         if featured is not None:

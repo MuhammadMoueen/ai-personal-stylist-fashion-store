@@ -5,6 +5,11 @@ import {
   getProductSlug,
   isProductAvailable,
 } from "../../data/shopProducts.js";
+import {
+  formatCurrency,
+  formatFixedNumber,
+  parseOptionalNumber,
+} from "../../lib/numberFormat.js";
 
 function ShopProductCard({
   product,
@@ -15,6 +20,10 @@ function ShopProductCard({
 }) {
   const isList = viewMode === "list";
   const isAvailable = isProductAvailable(product);
+  const rating = parseOptionalNumber(product.rating);
+  const price = parseOptionalNumber(product.price);
+  const originalPrice = parseOptionalNumber(product.originalPrice);
+  const priceUnavailable = price === null;
   const needsOptions = product.colors.length > 0 || product.sizes.length > 0;
 
   return (
@@ -83,7 +92,7 @@ function ShopProductCard({
           {product.name}
           </Link>
         </h2>
-        {product.rating !== null && (
+        {rating !== null && (
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#765b42]">
             <Star
               aria-hidden="true"
@@ -92,7 +101,7 @@ function ShopProductCard({
               className="text-[#c58d32]"
             />
             <span className="font-semibold text-[#4e3824]">
-              {product.rating.toFixed(1)}
+              {formatFixedNumber(rating, 1)}
             </span>
             {product.reviewCount !== null && (
               <span>({product.reviewCount})</span>
@@ -101,11 +110,17 @@ function ShopProductCard({
         )}
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="text-sm font-extrabold text-[#382314]">
-            PKR {product.price.toLocaleString("en-PK")}
+            {priceUnavailable
+              ? "Price unavailable"
+              : `PKR ${formatCurrency(price)}`}
           </span>
-          <span className="text-[11px] text-[#927d69] line-through">
-            PKR {product.originalPrice.toLocaleString("en-PK")}
-          </span>
+          {price !== null &&
+            originalPrice !== null &&
+            originalPrice > price && (
+              <span className="text-[11px] text-[#927d69] line-through">
+                PKR {formatCurrency(originalPrice)}
+              </span>
+            )}
         </div>
         {needsOptions ? (
           <Link
@@ -116,7 +131,11 @@ function ShopProductCard({
             }`}
           >
             <ShoppingCart aria-hidden="true" size={15} />
-            {isAvailable ? "Choose Options" : "Out of Stock"}
+            {priceUnavailable
+              ? "Price unavailable"
+              : isAvailable
+                ? "Choose Options"
+                : "Out of Stock"}
           </Link>
         ) : (
           <button
@@ -124,14 +143,20 @@ function ShopProductCard({
             aria-label={
               isAvailable
                 ? `Add ${product.name} to cart`
-                : `${product.name} is out of stock`
+                : priceUnavailable
+                  ? `Price unavailable for ${product.name}`
+                  : `${product.name} is out of stock`
             }
             onClick={onAddToCart}
             disabled={!isAvailable}
             className="mt-2.5 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-full bg-[#a66b24] px-3 text-xs font-bold text-white transition-colors hover:bg-[#87531b] disabled:cursor-not-allowed disabled:bg-[#b9aa99]"
           >
             <ShoppingCart aria-hidden="true" size={15} />
-            {isAvailable ? "Add to Cart" : "Out of Stock"}
+            {priceUnavailable
+              ? "Price unavailable"
+              : isAvailable
+                ? "Add to Cart"
+                : "Out of Stock"}
           </button>
         )}
       </div>

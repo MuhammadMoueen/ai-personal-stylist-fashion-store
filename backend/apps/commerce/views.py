@@ -250,6 +250,10 @@ class CheckoutView(APIView):
                     {"detail": "The selected shipping method is inactive or does not exist."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+        else:
+            shipping_method = ShippingMethod.objects.filter(
+                is_active=True,
+            ).order_by("display_order", "name").first()
 
         shipping_cost = (
             shipping_method.calculate_fee(subtotal)
@@ -413,7 +417,7 @@ class OrderDetailView(APIView):
         return Response(OrderSerializer(order).data)
 
 
-class AdminCustomerViewSet(viewsets.ReadOnlyModelViewSet):
+class AdminCustomerViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all().select_related("profile").prefetch_related("orders").order_by("-date_joined")
     serializer_class = AdminCustomerSerializer
     permission_classes = [permissions.IsAdminUser]
@@ -421,6 +425,17 @@ class AdminCustomerViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_fields = ["is_active", "is_staff"]
     search_fields = ["username", "email", "first_name", "last_name", "profile__full_name"]
     ordering_fields = ["date_joined", "username"]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_staff=False, is_superuser=False)
+
+    def perform_destroy(self, instance):
+        if instance.orders.exists():
+            instance.is_active = False
+            instance.save(update_fields=["is_active"])
+        else:
+            instance.delete()
 
 
 class AdminOrderPagination(PageNumberPagination):
@@ -449,6 +464,40 @@ class AdminOrderViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = AdminOrderStatusSerializer(order, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         new_status = serializer.validated_data["status"]
+        allowed_transitions = {
+            Order.Status.PENDING: {
+                Order.Status.APPROVED,
+                Order.Status.REJECTED,
+                Order.Status.PROCESSING,
+                Order.Status.CANCELLED,
+            },
+            Order.Status.APPROVED: {
+                Order.Status.PROCESSING,
+                Order.Status.REJECTED,
+                Order.Status.CANCELLED,
+            },
+            Order.Status.REJECTED: {Order.Status.CANCELLED},
+            Order.Status.PROCESSING: {
+                Order.Status.SHIPPED,
+                Order.Status.DELIVERED,
+                Order.Status.CANCELLED,
+            },
+            Order.Status.SHIPPED: {
+                Order.Status.DELIVERED,
+                Order.Status.CANCELLED,
+            },
+            Order.Status.DELIVERED: set(),
+            Order.Status.CANCELLED: set(),
+        }
+        if new_status != order.status and new_status not in allowed_transitions.get(order.status, set()):
+            return Response(
+                {
+                    "detail": (
+                        f"Invalid status transition from {order.status} to {new_status}."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if order.status == Order.Status.CANCELLED and new_status != Order.Status.CANCELLED:
             return Response(
                 {"detail": "Cancelled orders cannot be reopened."},

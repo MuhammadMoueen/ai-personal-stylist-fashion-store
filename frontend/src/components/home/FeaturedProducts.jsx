@@ -8,6 +8,7 @@ import {
   isProductAvailable,
 } from "../../data/shopProducts.js";
 import { mapCatalogProduct, fetchAllCatalogProducts } from "../../data/catalogProducts.js";
+import { formatCurrency } from "../../lib/numberFormat.js";
 
 function FeaturedProducts() {
   const [integrationStatus, setIntegrationStatus] = useState("");
@@ -143,7 +144,7 @@ function FeaturedProducts() {
                       {product.name}
                     </Link>
                     <p className="mt-1 text-[13px] font-bold leading-tight text-[#21170f] sm:text-[14px]">
-                      PKR {product.price.toLocaleString("en-PK")}
+                      {formatCurrency(product.price)}
                     </p>
                   </div>
 

@@ -1,3 +1,5 @@
+import { parseOptionalNumber } from "../lib/numberFormat.js";
+
 export function getProductSlug(product) {
   return product.slug || product.id;
 }
@@ -24,6 +26,8 @@ export function getProductImage(product) {
 }
 
 export function isProductAvailable(product) {
+  const price = parseOptionalNumber(product.price);
+  if (price === null || price < 0) return false;
   if (typeof product.stock === "number") return product.stock > 0;
   if (typeof product.stock === "boolean") return product.stock;
   return product.stock?.available === true;

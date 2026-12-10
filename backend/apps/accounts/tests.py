@@ -9,8 +9,15 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from rest_framework.test import APIClient, APITestCase
+from django.core import mail
+from django.core.cache import cache
+from django.utils import timezone
+from datetime import timedelta
+import re
+from urllib.parse import parse_qs, urlparse
 
-from .models import SavedAddress
+from .google_oauth import GOOGLE_SCOPES, create_google_authorization
+from .models import PasswordResetOTP, SavedAddress
 
 
 class UserProfileFixtureTests(TestCase):
@@ -44,6 +51,155 @@ class UserProfileFixtureTests(TestCase):
 
 
 class AccountAPITests(APITestCase):
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="noreply@example.com",
+    )
+    def test_forgot_password_otp_reset_flow(self):
+        cache.clear()
+        user = User.objects.create_user(
+            username="reset@example.com",
+            email="reset@example.com",
+            password="OldStrong!482",
+        )
+
+        request = self.client.post(
+            "/api/v1/auth/password/forgot/",
+            {"email": user.email},
+            format="json",
+        )
+        self.assertEqual(request.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        match = re.search(r"\b(\d{6})\b", mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        otp = match.group(1)
+
+        wrong = self.client.post(
+            "/api/v1/auth/password/verify-otp/",
+            {"email": user.email, "otp": "000000"},
+            format="json",
+        )
+        self.assertEqual(wrong.status_code, 400)
+
+        verify = self.client.post(
+            "/api/v1/auth/password/verify-otp/",
+            {"email": user.email, "otp": otp},
+            format="json",
+        )
+        self.assertEqual(verify.status_code, 200)
+        reset_token = verify.data["reset_token"]
+
+        mismatch = self.client.post(
+            "/api/v1/auth/password/reset/",
+            {
+                "email": user.email,
+                "reset_token": reset_token,
+                "new_password": "NewStrong!482",
+                "confirm_password": "DifferentStrong!482",
+            },
+            format="json",
+        )
+        self.assertEqual(mismatch.status_code, 400)
+
+        reset = self.client.post(
+            "/api/v1/auth/password/reset/",
+            {
+                "email": user.email,
+                "reset_token": reset_token,
+                "new_password": "NewStrong!482",
+                "confirm_password": "NewStrong!482",
+            },
+            format="json",
+        )
+        self.assertEqual(reset.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("NewStrong!482"))
+        self.assertFalse(user.check_password("OldStrong!482"))
+
+        reused = self.client.post(
+            "/api/v1/auth/password/reset/",
+            {
+                "email": user.email,
+                "reset_token": reset_token,
+                "new_password": "AnotherStrong!482",
+                "confirm_password": "AnotherStrong!482",
+            },
+            format="json",
+        )
+        self.assertEqual(reused.status_code, 400)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="noreply@example.com",
+    )
+    def test_forgot_password_expiry_resend_and_attempt_limit(self):
+        cache.clear()
+        user = User.objects.create_user(
+            username="otp-security@example.com",
+            email="otp-security@example.com",
+            password="OldStrong!482",
+        )
+        self.client.post(
+            "/api/v1/auth/password/forgot/",
+            {"email": user.email},
+            format="json",
+        )
+        reset = PasswordResetOTP.objects.filter(user=user).first()
+
+        resend = self.client.post(
+            "/api/v1/auth/password/resend-otp/",
+            {"email": user.email},
+            format="json",
+        )
+        self.assertEqual(resend.status_code, 200)
+        self.assertIn("retry_after", resend.data)
+
+        reset.resend_available_at = timezone.now() - timedelta(seconds=1)
+        reset.save(update_fields=["resend_available_at"])
+        resend = self.client.post(
+            "/api/v1/auth/password/resend-otp/",
+            {"email": user.email},
+            format="json",
+        )
+        self.assertEqual(resend.status_code, 200)
+        reset = PasswordResetOTP.objects.filter(user=user).first()
+
+        for _ in range(5):
+            response = self.client.post(
+                "/api/v1/auth/password/verify-otp/",
+                {"email": user.email, "otp": "000000"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 400)
+
+        reset.refresh_from_db()
+        reset.expires_at = timezone.now() - timedelta(seconds=1)
+        reset.save(update_fields=["expires_at"])
+        expired = self.client.post(
+            "/api/v1/auth/password/verify-otp/",
+            {"email": user.email, "otp": "123456"},
+            format="json",
+        )
+        self.assertEqual(expired.status_code, 400)
+
+    def test_login_supports_separate_username_and_email(self):
+        User.objects.create_user(
+            username="fashion_admin",
+            email="bismagoshi123@gmail.com",
+            password="Bisma@123",
+            is_staff=True,
+        )
+
+        login = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "bismagoshi123@gmail.com", "password": "Bisma@123"},
+            format="json",
+        )
+
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.data["user"]["username"], "fashion_admin")
+        self.assertTrue(login.data["user"]["is_staff"])
+
     def test_registration_login_status_profile_and_password_change(self):
         register = self.client.post(
             "/api/v1/auth/register/",
@@ -90,6 +246,123 @@ class AccountAPITests(APITestCase):
         )
         self.assertEqual(login.status_code, 200)
 
+    def test_staff_password_change_validates_current_password_strength_and_confirmation(self):
+        admin = User.objects.create_user(
+            username="staff-account",
+            email="staff-account@example.com",
+            password="OriginalStrong!482",
+            is_staff=True,
+        )
+        self.client.force_authenticate(admin)
+        endpoint = "/api/v1/auth/password/"
+
+        incorrect_current = self.client.post(
+            endpoint,
+            {
+                "old_password": "Incorrect!482",
+                "new_password": "UpdatedStrong!739",
+                "confirm_password": "UpdatedStrong!739",
+            },
+            format="json",
+        )
+        self.assertEqual(incorrect_current.status_code, 400)
+
+        weak_password = self.client.post(
+            endpoint,
+            {
+                "old_password": "OriginalStrong!482",
+                "new_password": "123",
+                "confirm_password": "123",
+            },
+            format="json",
+        )
+        self.assertEqual(weak_password.status_code, 400)
+
+        mismatched = self.client.post(
+            endpoint,
+            {
+                "old_password": "OriginalStrong!482",
+                "new_password": "UpdatedStrong!739",
+                "confirm_password": "DifferentStrong!739",
+            },
+            format="json",
+        )
+        self.assertEqual(mismatched.status_code, 400)
+
+        changed = self.client.post(
+            endpoint,
+            {
+                "old_password": "OriginalStrong!482",
+                "new_password": "UpdatedStrong!739",
+                "confirm_password": "UpdatedStrong!739",
+            },
+            format="json",
+        )
+        self.assertEqual(changed.status_code, 200)
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password("UpdatedStrong!739"))
+
+        self.client.force_authenticate(user=None)
+        old_password_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": admin.email, "password": "OriginalStrong!482"},
+            format="json",
+        )
+        self.assertEqual(old_password_login.status_code, 400)
+        new_password_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": admin.email, "password": "UpdatedStrong!739"},
+            format="json",
+        )
+        self.assertEqual(new_password_login.status_code, 200)
+        self.assertTrue(new_password_login.data["user"]["is_staff"])
+
+    def test_staff_profile_picture_upload_and_invalid_image_rejection(self):
+        admin = User.objects.create_user(
+            username="profile-admin",
+            email="profile-admin@example.com",
+            password="OriginalStrong!482",
+            is_staff=True,
+        )
+        self.client.force_authenticate(admin)
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (4, 4), color="red").save(image_buffer, format="PNG")
+        image_buffer.seek(0)
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(
+            MEDIA_ROOT=media_root
+        ):
+            uploaded = self.client.patch(
+                "/api/v1/auth/profile/",
+                {
+                    "full_name": "Staff Profile",
+                    "avatar": SimpleUploadedFile(
+                        "profile.png",
+                        image_buffer.read(),
+                        content_type="image/png",
+                    ),
+                },
+                format="multipart",
+            )
+            self.assertEqual(uploaded.status_code, 200, uploaded.data)
+            self.assertIn("/media/profiles/", uploaded.data["avatar"])
+            admin.profile.refresh_from_db()
+            self.assertEqual(admin.profile.full_name, "Staff Profile")
+            self.assertTrue(admin.profile.avatar.name.startswith("profiles/"))
+
+            invalid = self.client.patch(
+                "/api/v1/auth/profile/",
+                {
+                    "avatar": SimpleUploadedFile(
+                        "invalid.png",
+                        b"not an image",
+                        content_type="image/png",
+                    ),
+                },
+                format="multipart",
+            )
+            self.assertEqual(invalid.status_code, 400)
+
     def test_password_change_rejects_mismatched_confirmation(self):
         self.client.post(
             "/api/v1/auth/register/",
@@ -127,7 +400,25 @@ class GoogleOAuthAPITests(APITestCase):
     @override_settings(
         GOOGLE_CLIENT_ID="test-client-id",
         GOOGLE_CLIENT_SECRET="test-client-secret",
-        GOOGLE_REDIRECT_URI="http://127.0.0.1:8000/api/v1/auth/google/callback/",
+        GOOGLE_REDIRECT_URI="http://localhost:8000/api/v1/auth/google/callback/",
+    )
+    def test_google_authorization_uses_backend_callback_and_canonical_scopes(self):
+        authorization_url, state, code_verifier, nonce = create_google_authorization()
+        params = parse_qs(urlparse(authorization_url).query)
+
+        self.assertEqual(
+            params["redirect_uri"][0],
+            "http://localhost:8000/api/v1/auth/google/callback/",
+        )
+        self.assertEqual(set(params["scope"][0].split()), set(GOOGLE_SCOPES))
+        self.assertEqual(params["state"][0], state)
+        self.assertTrue(code_verifier)
+        self.assertTrue(nonce)
+
+    @override_settings(
+        GOOGLE_CLIENT_ID="test-client-id",
+        GOOGLE_CLIENT_SECRET="test-client-secret",
+        GOOGLE_REDIRECT_URI="http://localhost:8000/api/v1/auth/google/callback/",
     )
     @patch(
         "apps.accounts.views.create_google_authorization",
@@ -158,11 +449,15 @@ class GoogleOAuthAPITests(APITestCase):
         GOOGLE_CLIENT_ID="",
         GOOGLE_CLIENT_SECRET="",
         GOOGLE_REDIRECT_URI="",
+        FRONTEND_URL="https://store.example.com",
     )
     def test_oauth_start_reports_missing_server_configuration(self):
         response = self.client.get("/api/v1/auth/google/start/")
         self.assertEqual(response.status_code, 302)
-        self.assertIn("error=not_configured", response["Location"])
+        self.assertEqual(
+            response["Location"],
+            "https://store.example.com/auth/google/callback?error=not_configured",
+        )
 
     @patch(
         "apps.accounts.views.exchange_google_code",

@@ -13,7 +13,11 @@ from requests.exceptions import RequestException
 
 from .models import UserProfile
 
-GOOGLE_SCOPES = ["openid", "email", "profile"]
+GOOGLE_SCOPES = [
+    "openid",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/userinfo.profile",
+]
 
 
 class GoogleOAuthConfigurationError(Exception):
@@ -67,7 +71,6 @@ def create_google_authorization():
     flow = _build_flow(state, code_verifier)
     authorization_url, returned_state = flow.authorization_url(
         access_type="online",
-        include_granted_scopes="true",
         prompt="select_account",
         nonce=nonce,
         code_challenge_method="S256",

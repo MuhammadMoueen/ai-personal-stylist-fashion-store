@@ -2,6 +2,8 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.utils import timezone
 
+from django.contrib.auth.models import User
+
 from .models import Coupon, CouponUsage, Notification, NotificationPreference
 
 
@@ -65,6 +67,8 @@ def create_notification(
     *,
     related_order=None,
     related_product=None,
+    related_review=None,
+    action_url="",
     dedupe_key="",
 ):
     if not recipient or not recipient.is_active:
@@ -89,6 +93,8 @@ def create_notification(
         "message": message,
         "related_order": related_order,
         "related_product": related_product,
+        "related_review": related_review,
+        "action_url": action_url,
         "dedupe_key": dedupe_key,
     }
     if not dedupe_key:
@@ -100,6 +106,36 @@ def create_notification(
         defaults=values,
     )
     return notification
+
+
+def create_staff_notification(
+    notification_type,
+    title,
+    message,
+    *,
+    related_order=None,
+    related_product=None,
+    related_review=None,
+    action_url="",
+    dedupe_key="",
+):
+    notifications = []
+    staff_users = User.objects.filter(is_staff=True, is_active=True).only("id")
+    for recipient in staff_users.iterator():
+        notifications.append(
+            create_notification(
+                recipient,
+                notification_type,
+                title,
+                message,
+                related_order=related_order,
+                related_product=related_product,
+                related_review=related_review,
+                action_url=action_url,
+                dedupe_key=dedupe_key,
+            )
+        )
+    return notifications
 
 
 def release_coupon_usage(order):

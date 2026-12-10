@@ -67,6 +67,42 @@ class CatalogAPITests(APITestCase):
         )
         self.product.collections.add(self.collection)
 
+    def test_gender_and_category_alias_filters(self):
+        men_polo = Product.objects.create(
+            name="Men's Cotton T-Shirt",
+            sku="AF-MEN-TSHIRT-001",
+            regular_price="1999",
+            category=self.category,
+            stock_quantity=5,
+            status=Product.Status.ACTIVE,
+            storefront_data={"gender": ["Men"], "department": "Tops"},
+        )
+        women_shirt = Product.objects.create(
+            name="Women's Cotton Shirt",
+            sku="AF-WOMEN-SHIRT-001",
+            regular_price="2499",
+            category=self.category,
+            stock_quantity=5,
+            status=Product.Status.ACTIVE,
+            storefront_data={"gender": ["Women"], "department": "Tops"},
+        )
+
+        men_response = self.client.get(
+            "/api/v1/products/",
+            {"category": "Men's T-Shirts"},
+        )
+        men_ids = [item["id"] for item in men_response.data["results"]]
+        self.assertIn(men_polo.id, men_ids)
+        self.assertNotIn(women_shirt.id, men_ids)
+
+        women_response = self.client.get(
+            "/api/v1/products/",
+            {"category": "Women's Shirts"},
+        )
+        women_ids = [item["id"] for item in women_response.data["results"]]
+        self.assertIn(women_shirt.id, women_ids)
+        self.assertNotIn(men_polo.id, women_ids)
+
     def test_public_customer_product_filtering(self):
         response = self.client.get(
             "/api/v1/products/",

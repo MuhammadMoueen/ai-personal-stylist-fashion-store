@@ -96,6 +96,7 @@ class ProductWriteSerializer(serializers.ModelSerializer):
             "collections",
             "colors",
             "sizes",
+            "storefront_data",
             "stock_quantity",
             "stock_is_tracked",
             "is_featured",
@@ -248,6 +249,8 @@ class ProductReadSerializer(serializers.ModelSerializer):
     images = ProductImageSerializer(many=True, read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     effective_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    average_rating = serializers.FloatField(read_only=True, allow_null=True)
+    review_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Product
@@ -270,6 +273,8 @@ class ProductReadSerializer(serializers.ModelSerializer):
             "is_featured",
             "featured_position",
             "storefront_data",
+            "average_rating",
+            "review_count",
             "status",
             "images",
             "variants",

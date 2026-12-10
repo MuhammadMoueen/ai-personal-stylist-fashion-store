@@ -8,6 +8,7 @@ import {
 } from "../../data/shopProducts.js";
 import { mapCatalogProduct } from "../../data/catalogProducts.js";
 import { apiRequest } from "../../lib/apiClient.js";
+import { formatCurrency } from "../../lib/numberFormat.js";
 
 function WishlistPage() {
   const { toggleWishlist, wishlistIds } = useShopState();
@@ -158,7 +159,7 @@ function WishlistPage() {
                     {product.name}
                   </Link>
                   <p className="mt-1 text-sm font-extrabold text-[#805315]">
-                    PKR {product.price.toLocaleString("en-PK")}
+                    {formatCurrency(product.price)}
                   </p>
                   <Link
                     to={`/product/${getProductSlug(product)}`}

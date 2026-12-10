@@ -60,6 +60,8 @@ class CartItem(models.Model):
 class Order(models.Model):
     class Status(models.TextChoices):
         PENDING = "Pending", "Pending"
+        APPROVED = "Approved", "Approved"
+        REJECTED = "Rejected", "Rejected"
         PROCESSING = "Processing", "Processing"
         SHIPPED = "Shipped", "Shipped"
         DELIVERED = "Delivered", "Delivered"

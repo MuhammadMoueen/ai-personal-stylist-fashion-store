@@ -3,7 +3,8 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count
 from django.utils import timezone
-from rest_framework import mixins, permissions, status, viewsets
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -23,13 +24,18 @@ from .models import (
 from .serializers import (
     CouponSerializer,
     CouponValidateSerializer,
+    AdminProductReviewSerializer,
     NewsletterSubscribeSerializer,
     NewsletterSubscriptionAdminSerializer,
     NotificationPreferenceSerializer,
     NotificationSerializer,
     ProductReviewSerializer,
 )
-from .services import calculate_coupon_discount, create_notification
+from .services import (
+    calculate_coupon_discount,
+    create_notification,
+    create_staff_notification,
+)
 
 
 class NewsletterSubscribeView(APIView):
@@ -46,10 +52,21 @@ class NewsletterSubscribeView(APIView):
             subscription.subscribed_at = timezone.now()
             subscription.save(update_fields=["is_active", "subscribed_at"])
             message = "Your newsletter subscription has been reactivated."
+            notify_admins = True
         elif created:
             message = "Your newsletter subscription has been saved."
+            notify_admins = True
         else:
             message = "This email is already subscribed."
+            notify_admins = False
+
+        if notify_admins:
+            create_staff_notification(
+                Notification.Type.PROMOTION,
+                "New Newsletter Subscriber",
+                "A customer subscribed to the store newsletter.",
+                action_url="/admin/newsletter",
+            )
 
         return Response(
             {"detail": message, "subscribed": True},
@@ -76,8 +93,21 @@ class ProductReviewViewSet(viewsets.ModelViewSet):
     queryset = ProductReview.objects.select_related("product", "user").prefetch_related("images")
     serializer_class = ProductReviewSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["product", "rating", "status"]
-    search_fields = ["title", "text"]
+    search_fields = [
+        "title",
+        "text",
+        "product__name",
+        "user__email",
+        "user__profile__full_name",
+    ]
+    ordering_fields = ["created_at", "rating", "status"]
+
+    def get_serializer_class(self):
+        if self.request.user and self.request.user.is_staff:
+            return AdminProductReviewSerializer
+        return ProductReviewSerializer
 
     @action(
         detail=True,
@@ -157,6 +187,14 @@ class ProductReviewViewSet(viewsets.ModelViewSet):
         if not self.request.user.is_staff and instance.user_id != self.request.user.id:
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("You can only delete your own review.")
+        if self.request.user.is_staff:
+            Notification.objects.filter(related_review=instance).update(
+                related_review=None,
+                action_url="/admin/reviews",
+                message="The review associated with this notification was deleted.",
+                is_read=True,
+                read_at=timezone.now(),
+            )
         instance.delete()
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAdminUser])
@@ -312,7 +350,11 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return Notification.objects.filter(recipient=self.request.user)
+        return Notification.objects.filter(recipient=self.request.user).select_related(
+            "related_order",
+            "related_product",
+            "related_review",
+        )
 
     @action(detail=False, methods=["get"])
     def unread_count(self, request):

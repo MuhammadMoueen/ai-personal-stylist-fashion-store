@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isProductAvailable } from "../data/shopProducts.js";
-import {
-  cartDemoProducts,
-  initialCartItems,
-} from "../data/cartDemoData.js";
 import { mapCatalogProduct } from "../data/catalogProducts.js";
 import { useAuth } from "./useAuth.js";
 import { ShopStateContext } from "./ShopStateContext.js";
@@ -11,6 +7,11 @@ import { apiRequest, resolveMediaUrl } from "../lib/apiClient.js";
 
 const CART_STORAGE_KEY = "ai-fashion-cart";
 const WISHLIST_STORAGE_KEY = "ai-fashion-wishlist";
+const LEGACY_DEMO_CART_PRODUCT_IDS = new Set([
+  "demo-classic-blazer-jacket",
+  "demo-cotton-casual-shirt",
+  "demo-tailored-trousers",
+]);
 
 function isCatalogWishlistId(id) {
   return (
@@ -102,26 +103,7 @@ function readLocalCartData() {
   try {
     const stored = window.localStorage.getItem(CART_STORAGE_KEY);
     if (!stored) {
-      return {
-        items: initialCartItems
-          .map((item) => {
-            const product = cartDemoProducts.find(
-              (candidate) => candidate.id === item.productId,
-            );
-            return product
-              ? {
-                  product,
-                  quantity: item.quantity,
-                  color: item.color,
-                  size: item.size,
-                  price: item.price,
-                }
-              : null;
-          })
-          .filter(Boolean),
-        pending: [],
-        error: "",
-      };
+      return { items: [], pending: [], error: "" };
     }
 
     const parsed = JSON.parse(stored);
@@ -134,6 +116,7 @@ function readLocalCartData() {
     for (const item of parsed) {
       if (!item || typeof item !== "object") continue;
       const productId = item.productId ?? item.product?.id;
+      if (LEGACY_DEMO_CART_PRODUCT_IDS.has(productId)) continue;
       const savedRecommendation = getSavedRecommendationProduct(item);
       const savedCatalogProduct = getSavedCatalogProduct(item);
       const product =
@@ -141,8 +124,7 @@ function readLocalCartData() {
           ? savedRecommendation
           : savedCatalogProduct?.id === productId
             ? savedCatalogProduct
-            : cartDemoProducts.find((candidate) => candidate.id === productId) ??
-              null;
+            : null;
       if (!Number.isInteger(item.quantity) || item.quantity < 1) {
         continue;
       }
