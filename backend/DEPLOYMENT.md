@@ -38,6 +38,7 @@ if this backend is hosted elsewhere.
 | `DJANGO_DEBUG` | Django debug mode; keep `True` only for local development. |
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated request hostnames, without schemes or paths. |
 | `DJANGO_SECURE_SSL_REDIRECT` | Enable HTTPS redirects only when the server is configured for HTTPS. |
+| `SESSION_COOKIE_SAMESITE`, `CSRF_COOKIE_SAMESITE` | Use `None` for the HTTPS frontend/backend cross-site session; local HTTP development uses `Lax`. |
 | `CORS_ALLOWED_ORIGINS` | Exact browser frontend origins, including scheme. |
 | `CSRF_TRUSTED_ORIGINS` | Exact trusted origins for unsafe browser requests. |
 | `FRONTEND_URL` | Frontend origin used for OAuth completion redirects. |
@@ -71,6 +72,13 @@ Cloud Console. Set `FRONTEND_URL` to the canonical frontend domain. Keep the
 OAuth client secret in the backend environment only. The repository-level
 Vercel configuration builds the frontend and rewrites deep links, including
 `/auth/google/callback`, to the SPA entry point.
+
+For production, set `DJANGO_DEBUG=False`, `SESSION_COOKIE_SAMESITE=None`, and
+`CSRF_COOKIE_SAMESITE=None`. With debug disabled, Django emits Secure cookies;
+the session cookie remains HttpOnly. The frontend and backend are on different
+sites, so `Lax` cookies are not sent with the frontend's credentialed API
+fetches. Keep the session cookie host-only; do not set a cookie domain shared
+with the frontend.
 
 `DATABASE_URL`, `DIRECT_URL`, and `DJANGO_DATABASE_ROLE` are not used. Django
 always opens `db.sqlite3` in this backend directory.

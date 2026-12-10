@@ -459,6 +459,10 @@ class GoogleOAuthAPITests(APITestCase):
             "https://store.example.com/auth/google/callback?error=not_configured",
         )
 
+    @override_settings(
+        SESSION_COOKIE_SECURE=True,
+        SESSION_COOKIE_SAMESITE="None",
+    )
     @patch(
         "apps.accounts.views.exchange_google_code",
         return_value={
@@ -478,6 +482,10 @@ class GoogleOAuthAPITests(APITestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertIn("next=%2Fcheckout", response["Location"])
+        session_cookie = response.cookies["sessionid"]
+        self.assertTrue(session_cookie["secure"])
+        self.assertTrue(session_cookie["httponly"])
+        self.assertEqual(session_cookie["samesite"], "None")
         self.assertEqual(User.objects.count(), 1)
         user = User.objects.get(email="google@example.com")
         self.assertFalse(user.has_usable_password())

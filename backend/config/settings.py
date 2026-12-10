@@ -197,14 +197,23 @@ CSRF_COOKIE_SECURE = not DEBUG
 
 SESSION_COOKIE_SAMESITE = os.getenv(
     "SESSION_COOKIE_SAMESITE",
-    "Lax",
+    "Lax" if DEBUG else "None",
 )
 
 CSRF_COOKIE_SAMESITE = os.getenv(
     "CSRF_COOKIE_SAMESITE",
-    "Lax",
+    "Lax" if DEBUG else "None",
 )
 
+if not DEBUG and (
+    SESSION_COOKIE_SAMESITE != "None" or CSRF_COOKIE_SAMESITE != "None"
+):
+    raise ImproperlyConfigured(
+        "HTTPS deployments require SESSION_COOKIE_SAMESITE=None and "
+        "CSRF_COOKIE_SAMESITE=None for cross-site frontend API requests."
+    )
+
+SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = False
 
 
